@@ -4,7 +4,7 @@ Monitoring, reporting and verification (MRV) registry for blue-carbon restoratio
 on-chain record anchoring and traceable credit issuance, transfer and retirement. Developed against problem statement SIH25038
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger)
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Note: prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments are currently inactive / `404` as of `2026-12-06`.)*
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The carbon coefficients in the assessment methodology are **unvalidated placeholders**
@@ -81,11 +81,11 @@ No private key or secret is stored in the repository, returned by the API, or lo
 
 ## 7. Database
 ```bash
-npm run db:migrate      # apply pending migrations (001–008, see database/migrations)
+npm run db:migrate      # apply pending migrations (001–011, see database/migrations)
 npm run db:reset        # DROP SCHEMA public and re-apply (refuses when NODE_ENV=production)
 npm run db:seed         # load the illustrative reference dataset (resets all data; needs the blockchain network)
 ```
-Migrations 004–008 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008).
+Migrations 004–011 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), and credit cancellation (011).
 Migration 003 renames provenance values, adds the durable `chain_operations` table, credit batch codes, assessment versions and file-metadata columns. The audit log is append-only (database trigger) and hash-chained.
 
 ## 8. Blockchain network and contract
@@ -174,7 +174,7 @@ Server-side role checks and organization scoping; JWTs re-validated against the 
 * Not an accredited registry; credits have no legal standing. Carbon coefficients are unvalidated placeholders.
 * The default network is a local development network with **custodial signing** (the API signs as service accounts and, locally, as holder accounts). A production design needs verifier and holder wallets signing for themselves.
 * No atomic commit between PostgreSQL and the chain (mitigated as described in §13). The audit hash chain detects tampering but is not itself anchored on-chain.
-* No offline submission queue; unsent form input is kept in the browser session, not synced. No native mobile app (responsive, PWA-style web app).
+* Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`); its default emulator config targets local HTTP `10.0.2.2:4000` on `main`.
 * No image analysis of any kind. Embedded metadata is read, nothing is inferred from pixels.
 * Basemap tiles come from a third-party tile server (OpenStreetMap by default; mind its usage policy) and were not loadable in the authoring environment. No PostGIS.
 * UI verified with automated jsdom tests only; no visual inspection in a real browser engine or on real devices.
