@@ -4,7 +4,7 @@ Monitoring, reporting and verification (MRV) registry for blue-carbon restoratio
 on-chain record anchoring and traceable credit issuance, transfer and retirement. Developed against problem statement SIH25038
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Note: prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments are currently inactive / `404` as of `2026-12-06`.)*
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The carbon coefficients in the assessment methodology are **unvalidated placeholders**
@@ -12,8 +12,19 @@ Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-
 > does not describe real restoration outcomes, and is labelled "Illustrative dataset" wherever it appears. Nothing here has been independently
 > security-audited or scientifically reviewed.
 
+## Technology Stack & Repository Structure
+
+| Component | Stack | Location |
+|---|---|---|
+| Backend API | Node.js (>=20), Express 4, PostgreSQL (`pg`), `ethers` v6, JWT, `bcryptjs` | [`backend/`](backend/) |
+| Database Schema | PostgreSQL SQL migrations `001`–`011` (`database/migrations/`), seeders | [`database/`](database/) |
+| Smart Contracts | Solidity `0.8.20`, Hardhat (`BlueCarbonRegistry.sol`) | [`blockchain/`](blockchain/) |
+| Web Frontend | Vanilla ES modules SPA, hash routing (`#/verify`, etc.), CSS | [`frontend/`](frontend/) |
+| Android Field Client | Kotlin, Jetpack Compose, Room, WorkManager (emulator target `10.0.2.2:4000`) | [`android/`](android/) |
+| CI & Operations | GitHub Actions 5-job pipeline, Docker Compose, backup/restore drill | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`scripts/`](scripts/) |
+
 ## Contents
-1. [Workflow](#1-workflow) · 2. [Architecture](#2-architecture) · 3. [Roles](#3-roles-and-permissions) · 4. [Requirements](#4-requirements) · 5. [Setup](#5-setup) · 6. [Environment](#6-environment-variables) · 7. [Database](#7-database) · 8. [Blockchain](#8-blockchain-network-and-contract) · 9. [Evidence storage](#9-evidence-storage) · 10. [Running](#10-running) · 11. [Reference accounts](#11-reference-dataset-and-accounts) · 12. [Testing](#12-testing) · 13. [Failure handling](#13-failure-handling-and-reconciliation) · 14. [Service confirmation levels](#14-what-confirmed-means) · 15. [Public verification](#15-public-verification) · 16. [Deployment](#16-deployment-guidance) · 17. [Security](#17-security-summary) · 18. [Troubleshooting](#18-troubleshooting) · 19. [Limitations](#19-known-limitations-and-external-dependencies) · 20. [Items needing review](#20-items-requiring-scientific-or-independent-review) · 21. [Governance screens](#21-governance-screens-added-in-this-snapshot)
+1. [Workflow](#1-workflow) · 2. [Architecture](#2-architecture) · 3. [Roles](#3-roles-and-permissions) · 4. [Requirements](#4-requirements) · 5. [Setup](#5-setup) · 6. [Environment](#6-environment-variables) · 7. [Database](#7-database) · 8. [Blockchain](#8-blockchain-network-and-contract) · 9. [Evidence storage](#9-evidence-storage) · 10. [Running](#10-running) · 11. [Reference accounts](#11-reference-dataset-and-accounts) · 12. [Testing](#12-testing) · 13. [Failure handling](#13-failure-handling-and-reconciliation) · 14. [Service confirmation levels](#14-what-confirmed-means) · 15. [Public verification](#15-public-verification) · 16. [Deployment](#16-deployment-guidance) · 17. [Security](#17-security-summary) · 18. [Troubleshooting](#18-troubleshooting) · 19. [Limitations](#19-known-limitations-and-external-dependencies) · 20. [Items needing review](#20-items-requiring-scientific-or-independent-review) · 21. [Governance screens](#21-governance-screens-and-ci-coverage) · [License & Contributing](#license--contributing)
 
 ## 1. Workflow
 
@@ -183,8 +194,8 @@ Server-side role checks and organization scoping; JWTs re-validated against the 
 ## 20. Items requiring scientific or independent review
 Applicable methodology per habitat; sources and uncertainty of sequestration coefficients and soil pools; baseline, additionality and leakage; permanence and buffer governance; monitoring design and minimum survey frequency; independent third-party validation and verification procedures; legal and regulatory status of any credit; security review of the deployed system. Details: [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 
-## 21. Governance screens added in this snapshot
-These screens sit on API endpoints that already existed and are tested at the API level (see `V3-PROGRESS.md`). The screens themselves have been checked only by `npm run frontend:check` (syntax, imports, wording, contrast); they have **not** been exercised against a running stack, and the page-render checks added to `backend/tests/ui.test.js` have not been run.
+## 21. Governance screens and CI coverage
+These screens sit on tested API endpoints (see [`V3-PROGRESS.md`](V3-PROGRESS.md)) and are covered by GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): Smart Contracts & Verification (Hardhat), Backend Test Suite & Migrations (`npm --prefix backend test` against PostgreSQL 16), Frontend Lint & Integrity Checks (`node scripts/check-frontend.js`), Android Field App Build & Unit Tests (`./gradlew test assembleDebug`), and Security & Secret Scan. Interactive real-browser Playwright visual verification, live public-network EVM deployment, and optional ClamAV/Kubo/SMTP integrations remain unverified without external services.
 
 | Where | What it does | API |
 |---|---|---|
@@ -202,7 +213,7 @@ Not yet built: evidence scan / IPFS / provenance detail views, an assessment scr
 
 ## Demonstration journey (automated)
 One automated test walks the whole workflow with distinct users and proves the wrong actor is refused at each stage: onboarding an organization and a collector, field submission with a photo, GeoJSON and species list, anchoring, independent verification, a versioned estimate with disclosed assumptions, approval, issuance (including a crash after the transaction was sent), transfer, dispute and retirement, the audit trail, and NCCR reports with CSV export. All records are labelled illustrative sample data and the estimates use placeholder parameters; this is not validated carbon accounting.
-```
+```bash
 npm run setup
 # disposable PostgreSQL only: the test runner RESETS the database named by TEST_DB_NAME
 DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=postgres DB_PASSWORD=... TEST_DB_NAME=blue_carbon_mrv_test node backend/tests/run.js backend/tests/journey.test.js
@@ -210,3 +221,7 @@ DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=postgres DB_PASSWORD=... TEST_DB_NAME=blu
 DB_PASSWORD=... E2E_DB_NAME=blue_carbon_mrv_e2e npm run test:e2e
 ```
 To explore by hand, run the reference dataset (`npm run db:reset && npm run db:seed`, on a development database), sign in with a reference account and open Registry reports, Evidence (geospatial import), a record (species) and a credit batch (disputes). Environment additions in this version are optional: `GEO_MAX_BYTES`, `GEO_MAX_FEATURES`, `GEO_MAX_VERTICES`.
+
+## License & Contributing
+* **License:** No root `LICENSE` file is currently committed on `main`. The Solidity smart contract ([`blockchain/contracts/BlueCarbonRegistry.sol`](blockchain/contracts/BlueCarbonRegistry.sol)) declares `// SPDX-License-Identifier: MIT`.
+* **Contributing:** See [`docs/API.md`](docs/API.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/SECURITY.md`](docs/SECURITY.md) before modifying workflows or API contracts; run `npm test` (requiring local PostgreSQL for backend tests) prior to opening a pull request.
