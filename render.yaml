@@ -1,5 +1,8 @@
 # Render Blueprint Infrastructure-as-Code Specification for BlueLedger
 # Docs: https://render.com/docs/blueprint-spec
+# NOTE: Production deployments MUST configure a persistent disk mounted at UPLOAD_DIR
+# (e.g. /var/data/uploads on a paid Render plan) OR configure IPFS_PROVIDER=pinata/kubo
+# so evidence uploads survive restarts, along with CHAIN_MODE=keys + EXPECTED_CHAIN_ID.
 
 services:
   - type: web
@@ -10,7 +13,7 @@ services:
     buildCommand: npm --prefix backend ci
     startCommand: npm --prefix backend start
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -23,14 +26,28 @@ services:
       - key: CORS_ORIGINS
         value: https://blueledger-sigma.vercel.app
       - key: CHAIN_MODE
-        value: local
-      - key: ALLOW_LOCAL_CHAIN
-        value: "1"
+        value: keys
+      - key: EXPECTED_CHAIN_ID
+        sync: false
+      - key: ETH_RPC_URL
+        sync: false
+      - key: CONTRACT_ADDRESS
+        sync: false
+      - key: CHAIN_ADMIN_PRIVATE_KEY
+        sync: false
+      - key: CHAIN_VERIFIER_PRIVATE_KEY
+        sync: false
+      - key: CHAIN_REGISTRAR_PRIVATE_KEY
+        sync: false
+      - key: UPLOAD_DIR
+        sync: false
       - key: IPFS_PROVIDER
         value: none
       - key: MALWARE_SCAN
-        value: optional
+        value: required
       - key: EVIDENCE_ENCRYPTION
-        value: "off"
+        sync: false
+      - key: EVIDENCE_KEK_CURRENT
+        sync: false
       - key: MAX_UPLOAD_MB
         value: "25"

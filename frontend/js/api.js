@@ -4,8 +4,23 @@ export const getToken = () => sessionStorage.getItem(KEY);
 export const setToken = (t) => (t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY));
 
 // Base API origin: defaults to relative /api, or uses window.__API_BASE__ / localStorage("API_BASE") if deployed cross-origin.
-export const getApiBase = () => (typeof window !== "undefined" && (window.__API_BASE__ || window.localStorage?.getItem("API_BASE") || "")) || "";
-export const setApiBase = (base) => { if (typeof window !== "undefined" && window.localStorage) { base ? localStorage.setItem("API_BASE", base) : localStorage.removeItem("API_BASE"); } };
+function sanitizeApiBase(rawBase) {
+  if (!rawBase || typeof rawBase !== "string") return "";
+  const val = rawBase.trim();
+  if (!val) return "";
+  if (val.startsWith("/") && !val.startsWith("//")) return val.replace(/\/+$/, "");
+  try {
+    const loc = typeof window !== "undefined" ? window.location : null;
+    const u = new URL(val, loc?.origin || "http://localhost");
+    const isLocal = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "::1";
+    if (u.protocol === "https:" || (u.protocol === "http:" && isLocal) || (loc?.origin && u.origin === loc.origin)) {
+      return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
+    }
+  } catch {}
+  return "";
+}
+export const getApiBase = () => (typeof window !== "undefined" && sanitizeApiBase(window.__API_BASE__ || window.localStorage?.getItem("API_BASE") || "")) || "";
+export const setApiBase = (base) => { if (typeof window !== "undefined" && window.localStorage) { const clean = sanitizeApiBase(base); clean ? localStorage.setItem("API_BASE", clean) : localStorage.removeItem("API_BASE"); } };
 const apiUrl = (path) => `${getApiBase()}/api${path}`;
 
 function fail(res, data) {

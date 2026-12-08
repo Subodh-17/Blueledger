@@ -68,6 +68,7 @@ function readStored(row) {
 
 const pathFor = (file) => path.resolve(cfg.uploadDir, path.basename(file));
 const exists = (file) => !!file && fs.existsSync(pathFor(file));
+const remove = (file) => { if (!file) return false; const p = pathFor(file); if (!fs.existsSync(p)) return false; fs.unlinkSync(p); return true; };
 
 /** Extract facts that can be read from the file itself. Declared values are compared with these in review checks. */
 async function inspect(buffer, mime) {
@@ -133,4 +134,4 @@ function storageHealth() {
   try { fs.accessSync(cfg.uploadDir, fs.constants.W_OK); return { writable: true }; } catch (e) { return { writable: false, error: e.message }; }
 }
 
-module.exports = { validate, store, readStored, save, inspect, pin, pathFor, exists, ipfsHealth, storageHealth, UPLOAD_EXTS, signatureOk };
+module.exports = { validate, store, readStored, save, inspect, pin, pathFor, exists, remove, ipfsHealth, storageHealth, UPLOAD_EXTS, signatureOk };
