@@ -1,4 +1,4 @@
-// backend/src/services/credits.js — carbon estimate -> NCCR approval -> registry credit -> transfer / retirement.
+// backend/src/services/credits.js — carbon estimate -> NCCR approval -> registry credit -> transfer / retirement / cancellation.
 const disputes = require("./disputes");
 const db = require("../db");
 const audit = require("./audit");
@@ -92,7 +92,7 @@ async function issue(actor, calcId, body = {}) {
   return { credit, tx: { txHash: out.tx?.txHash || credit.tx_hash, blockNumber: out.tx?.blockNumber ?? credit.block_number } };
 }
 
-/** Funds not already promised to a pending transfer or retirement. */
+/** Funds not already promised to a pending transfer, retirement, or cancellation. */
 async function availableBalance(client, creditId, orgId) {
   const bal = (await client.query("SELECT balance::float AS b FROM credit_balances WHERE credit_id=$1 AND org_id=$2 FOR UPDATE", [creditId, orgId])).rows[0];
   if (!bal) return { balance: 0, reserved: 0, available: 0 };
@@ -112,6 +112,7 @@ async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
 
   const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId], "Credit not found");
   await disputes.assertNoHold(db, creditId); // fail fast; checked again inside the reservation transaction below
+  if (credit.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.");
   if (kind === "TRANSFERRED") {
     const to = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [toOrgId], "Destination organization not found");
     if (!to.wallet_address) throw new HttpError(422, "Destination organization has no wallet address");
@@ -120,6 +121,8 @@ async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
   const ref = require("ethers").id(key); // unique on-chain reference: the contract refuses to execute the same reference twice
   const reserve = async (client, opId) => {
     await disputes.assertNoHold(client, creditId);
+    const locked = await C.one(client, "SELECT is_frozen FROM carbon_credits WHERE id=$1 FOR SHARE", [creditId], "Credit not found");
+    if (locked.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.");
     const a = await availableBalance(client, creditId, fromOrgId);
     if (a.available < amount) throw new HttpError(409, `Insufficient available balance (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`);
     await client.query(`INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', amount=$4, updated_at=NOW()`, [opId, creditId, fromOrgId, amount]);
@@ -139,7 +142,7 @@ async function list(actor, query = {}) {
   const where = [], params = [];
   const add = (sql, v) => { params.push(v); where.push(sql.replaceAll("?", `$${params.length}`)); };
   if (actor?.role === C.ROLES.FIELD) add("(p.organization_id=? OR EXISTS (SELECT 1 FROM credit_balances b WHERE b.credit_id=cc.id AND b.org_id=? AND b.balance>0))", actor.organization_id);
-  if (["ISSUED", "PARTIALLY_RETIRED", "RETIRED"].includes(query.status)) add("cc.status=?", query.status);
+  if (["ISSUED", "PARTIALLY_RETIRED", "RETIRED", "PARTIALLY_CANCELLED", "CANCELLED"].includes(query.status)) add("cc.status=?", query.status);
   if (Number(query.projectId) > 0) add("cc.project_id=?", Number(query.projectId));
   if (query.q) add("(cc.batch_code ILIKE ? OR p.code ILIKE ? OR r.code ILIKE ?)", page.like(query.q));
   const pg = page.parse(query, CSORTS, "issued", "cc.id");
@@ -164,27 +167,46 @@ async function cancelCredits(actor, creditId, body) {
   if (actor.role !== C.ROLES.ADMIN) throw new HttpError(403, "Only NCCR admin can cancel credits");
   const v = validator();
   const orgId = v.num(body, "holderOrgId", { int: true, min: 1 });
-  const amount = v.num(body, "amount", { min: 1 });
+  const amount = v.num(body, "amount", { int: true, min: 1 });
   const reason = v.str(body, "reason", { min: 5, max: 2000 });
   const disputeId = body.disputeId ? v.num(body, "disputeId", { int: true, min: 1 }) : null;
   v.done();
 
   const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId], "Credit not found");
   const rec = await C.getRecord(db, credit.record_id);
+  const org = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [orgId], "Holder organization not found");
+  if (!org.wallet_address) throw new HttpError(422, "Holder organization has no wallet address");
+  if (disputeId != null) {
+    const disp = await C.one(db, "SELECT id, credit_id FROM credit_disputes WHERE id=$1", [disputeId], "Dispute not found");
+    if (disp.credit_id !== creditId) throw new HttpError(400, "Dispute does not belong to this credit batch");
+  }
   const ver = (await db.query("SELECT verifier_id FROM verification_records WHERE record_id=$1 AND decision='VERIFIED' ORDER BY id DESC LIMIT 1", [credit.record_id])).rows[0];
   if (ver && ver.verifier_id === actor.id) throw new HttpError(403, "The verifier of a record cannot cancel its credits (separation of duties)");
 
-  const bal = (await db.query("SELECT balance::float AS b FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [creditId, orgId])).rows[0];
-  if (!bal || bal.b < amount) throw new HttpError(409, "Insufficient batch balance for this organization");
-
-  const key = `cancel:${creditId}:${disputeId || 'admin'}:${body.idempotencyKey || crypto.randomUUID()}`;
+  const idempotencyKey = body.idempotencyKey;
+  if (idempotencyKey != null && !/^[A-Za-z0-9_-]{8,100}$/.test(String(idempotencyKey))) {
+    throw new HttpError(400, "idempotencyKey must be 8-100 characters (letters, digits, - or _)");
+  }
+  const key = `cancel:${creditId}:${disputeId || "admin"}:${idempotencyKey || crypto.randomUUID()}`;
   const ref = require("ethers").id(key);
-  const caseHash = crypto.createHash("sha256").update(`cancel:${creditId}:${disputeId || 'admin'}:${reason}`).digest("hex");
+  const caseHash = crypto.createHash("sha256").update(`cancel:${creditId}:${disputeId || "admin"}:${reason}`).digest("hex");
   const caseHash32 = "0x" + caseHash;
+
+  const reserve = async (client, opId) => {
+    const a = await availableBalance(client, creditId, orgId);
+    if (a.available < amount) {
+      throw new HttpError(409, `Insufficient available balance for this organization (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`);
+    }
+    await client.query(
+      `INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', amount=$4, updated_at=NOW()`,
+      [opId, creditId, orgId, amount]
+    );
+  };
 
   const out = await ops.run("CREDIT_CANCEL", key,
     { creditId, holderOrgId: orgId, amount, caseHash: caseHash32, ref, adminId: actor.id, reason, disputeId },
-    { actor, projectId: credit.project_id, recordId: rec.id, opRef: ref });
+    { actor, projectId: credit.project_id, recordId: rec.id, reserve, opRef: ref });
 
   return { creditId, cancelledAmount: amount, ref, tx: out.tx };
 }

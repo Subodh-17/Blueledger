@@ -117,7 +117,7 @@ const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts(
       check("the confirmation dialog takes keyboard focus", focusInside); await vp.keyboard.press("Escape"); await vp.waitForTimeout(300);
       check("Escape closes the dialog and nothing was raised", !(await vp.locator(".modal").count()) && (await api(adminTok, "/disputes")).body.disputes.length === 0);
       await vp.click("form[data-form=dispute] button[type=submit]"); await vp.waitForSelector(".modal"); await vp.click(".modal [data-x=ok]"); await vp.waitForFunction(() => /Transfers and retirements of this batch are paused/.test(document.body.innerText), null, { timeout: 10000 });
-      check("raising a dispute shows the hold and its limit", /does not freeze, cancel or reverse the on-chain token/.test(await text(vp)));
+      check("raising a dispute shows the hold and on-chain freeze", /frozen on-chain/.test(await text(vp)));
       await go(ap, "#/credits/1"); await ap.click("[data-action=dsp-review]"); await ap.waitForSelector("[data-action=dsp-decide]"); await ap.click("[data-action=dsp-decide][data-d=DISMISSED]"); await ap.waitForSelector(".modal");
       await ap.fill("#dlg-r", "The photographs support the survival rate."); await ap.click(".modal [data-x=ok]"); await ap.waitForFunction(() => !/Transfers and retirements of this batch are paused/.test(document.body.innerText), null, { timeout: 10000 });
       check("an administrator reviews and dismisses it, and the hold is released", (await api(adminTok, "/disputes")).body.disputes[0].status === "DISMISSED");

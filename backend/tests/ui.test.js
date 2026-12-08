@@ -355,13 +355,13 @@ const dspRows = () => db.query("SELECT code, status, category, reason FROM credi
 test("credit batch: a verifier raises a dispute, an administrator reviews and decides it, and the page states the hold and its limits", async () => {
   await login("verifier1@verification.example"); unstub(); await nav("#/credits/1");
   const main = () => doc.querySelector("#main").textContent, form = () => doc.querySelector("form[data-form=dispute]");
-  assert.match(main(), /Disputes/); assert.match(main(), /does not freeze, cancel or reverse the on-chain token/); assert.match(main(), /No concern has been raised/); assert.deepEqual(a11y(), []);
+  assert.match(main(), /Disputes/); assert.match(main(), /frozen on-chain/); assert.match(main(), /No concern has been raised/); assert.deepEqual(a11y(), []);
   assert.equal(doc.querySelector("[data-action=dsp-review]"), null);
   form().elements.reason.value = "too short"; ev(form(), "submit"); await sleep(300);
   assert.match(doc.getElementById("dsp-error").textContent, /at least 10 characters/); assert.equal(dialog(), null, "no confirmation for an invalid form"); assert.equal((await dspRows()).length, 0);
   form().elements.category.value = "CALCULATION"; form().elements.reason.value = "The survival rate used in this assessment looks inconsistent with the photographs.";
   ev(form(), "submit"); await sleep(300);
-  assert.equal(dialog().querySelector("h2").textContent, "Raise a dispute on this credit batch?"); assert.match(dialog().textContent, /does not change the on-chain token/);
+  assert.equal(dialog().querySelector("h2").textContent, "Raise a dispute on this credit batch?"); assert.match(dialog().textContent, /frozen on-chain/);
   dlgBtn("cancel").click(); await sleep(200); assert.equal((await dspRows()).length, 0, "cancelling raises nothing");
   ev(form(), "submit"); await sleep(300); dlgBtn("ok").click(); await sleep(1800);
   assert.ok(toasts().includes("Dispute raised"), toasts().join("|"));
@@ -384,17 +384,18 @@ test("credit batch: a verifier raises a dispute, an administrator reviews and de
   assert.deepEqual(a11y(), []);
 });
 
-test("credit batch: upholding keeps the hold and says nothing on the blockchain changes; the holder can withdraw its own dispute", async () => {
+test("credit batch: upholding keeps the hold and on-chain freeze and enables cancellation; the holder can withdraw its own dispute", async () => {
   await login("verifier1@verification.example"); unstub(); await nav("#/credits/2");
   const main = () => doc.querySelector("#main").textContent, form = () => doc.querySelector("form[data-form=dispute]");
   form().elements.reason.value = "Possible overlap with an earlier project area."; ev(form(), "submit"); await sleep(300); dlgBtn("ok").click(); await sleep(1800);
   await login("admin@nccr.example"); await nav("#/credits/2"); ev(doc.querySelector("[data-action=dsp-review]")); await sleep(1800);
   ev(doc.querySelector("[data-action=dsp-decide][data-d=UPHELD]")); await sleep(300);
-  assert.match(dialog().textContent, /deployed contract has no cancellation function/); assert.match(dialog().textContent, /nothing on the blockchain changes/);
+  assert.match(dialog().textContent, /registry hold and on-chain freeze stay in place/); assert.match(dialog().textContent, /cancel affected outstanding credits on-chain/);
   dialog().querySelector("#dlg-r").value = "The overlap is confirmed by the project boundaries."; dlgBtn("ok").click(); await sleep(1800);
   assert.ok(toasts().includes("Dispute upheld"), toasts().join("|"));
   assert.match(main(), /Transfers and retirements of this batch are paused/, "upheld keeps the hold"); assert.match(main(), /Upheld: hold remains/);
   assert.equal(doc.querySelector("[data-action=dsp-decide]"), null, "a decision is final");
+  assert.ok(doc.querySelector("form[data-form=cancel-credits]"), "admin sees cancellation form for upheld dispute");
   // the holder: sees the hold, raises its own concern and withdraws it
   await login("field.trust@field.example"); await nav("#/credits/1");
   assert.equal(doc.querySelector("[data-action=dsp-review]"), null, "holders cannot review");

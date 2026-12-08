@@ -43,7 +43,7 @@ const NAMES = {
   det: { BASELINE: "Baseline", ADDITIONALITY: "Additionality", LEAKAGE: "Leakage", NON_PERMANENCE_RISK: "Non-permanence risk" },
   role: { FIELD_USER: "Field user", VERIFIER: "Verifier", NCCR_ADMIN: "Registry administrator", SYSTEM: "System" },
   org: { REGULATOR: "Registry authority", NGO: "NGO", COMMUNITY: "Community group", PANCHAYAT: "Panchayat", RESEARCH: "Research body", VERIFICATION_BODY: "Verification body", CREDIT_HOLDER: "Credit holder" },
-  tx: { PROJECT_REGISTERED: "Project registered", RECORD_ANCHORED: "Record anchored", RECORD_REANCHORED: "Record re-anchored", VERIFICATION_RECORDED: "Verification recorded", CREDITS_ISSUED: "Credits issued", CREDITS_TRANSFERRED: "Credits transferred", CREDITS_RETIRED: "Credits retired", ROLE_CHANGED: "Role changed" },
+  tx: { PROJECT_REGISTERED: "Project registered", RECORD_ANCHORED: "Record anchored", RECORD_REANCHORED: "Record re-anchored", VERIFICATION_RECORDED: "Verification recorded", CREDITS_ISSUED: "Credits issued", CREDITS_TRANSFERRED: "Credits transferred", CREDITS_RETIRED: "Credits retired", CREDITS_FROZEN: "Batch frozen", CREDITS_UNFROZEN: "Batch unfrozen", CREDITS_CANCELLED: "Credits cancelled", ROLE_CHANGED: "Role changed" },
   measure: { survival_rate_pct: ["Survival rate", "%"], avg_height_cm: ["Average height", "cm"], canopy_cover_pct: ["Canopy cover", "%"], seedlings_planted: ["Seedlings planted", "count"], shoot_density_per_m2: ["Shoot density", "per m²"], sediment_depth_cm: ["Sediment depth", "cm"], water_salinity_ppt: ["Salinity", "ppt"], dissolved_oxygen_mg_l: ["Dissolved oxygen", "mg/L"] },
 };
 export const name = (g, v) => NAMES[g]?.[v] || String(v ?? "—").replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());

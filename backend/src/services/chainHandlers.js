@@ -20,6 +20,13 @@ const txOf = async (ev) => {
 
 const projectMeta = (p) => hashJSON({ uuid: p.uuid, code: p.code, name: p.name, ecosystem: p.ecosystem_type, areaHa: Number(p.area_hectares), startDate: String(p.start_date).slice(0, 10) });
 
+function creditStatus(issued, retired, cancelled, preferred = "RETIRED") {
+  const remaining = issued - retired - cancelled;
+  if (retired <= 0 && cancelled <= 0) return "ISSUED";
+  if (remaining <= 0) return cancelled > 0 && (retired === 0 || preferred === "CANCELLED") ? "CANCELLED" : "RETIRED";
+  return cancelled > 0 && preferred === "CANCELLED" ? "PARTIALLY_CANCELLED" : "PARTIALLY_RETIRED";
+}
+
 // ── project registration ──
 ops.register("PROJECT_REGISTER", {
   async submit({ projectId }) { const p = await C.getProject(db, projectId); return chain.registerProject(C.projectChainId(p), projectMeta(p)); },
@@ -154,7 +161,12 @@ const move = (kind) => ({
     if (!bal || bal.b < p.amount) throw new Error("Registry balance is lower than the confirmed on-chain movement; manual reconciliation required");
     await c.query("UPDATE credit_balances SET balance=balance-$1 WHERE credit_id=$2 AND org_id=$3", [p.amount, p.creditId, p.fromOrgId]);
     if (to) await c.query(`INSERT INTO credit_balances (credit_id, org_id, balance) VALUES ($1,$2,$3) ON CONFLICT (credit_id, org_id) DO UPDATE SET balance = credit_balances.balance + $3`, [p.creditId, p.toOrgId, p.amount]);
-    else { const retired = Number(credit.retired_tonnes) + p.amount; await c.query("UPDATE carbon_credits SET retired_tonnes=$1, status=$2 WHERE id=$3", [retired, retired >= Number(credit.amount_tonnes) ? "RETIRED" : "PARTIALLY_RETIRED", p.creditId]); }
+    else {
+      const retired = Number(credit.retired_tonnes) + p.amount;
+      const cancelled = Number(credit.cancelled_tonnes || 0);
+      await c.query("UPDATE carbon_credits SET retired_tonnes=$1, status=$2 WHERE id=$3",
+        [retired, creditStatus(Number(credit.amount_tonnes), retired, cancelled, "RETIRED"), p.creditId]);
+    }
     await c.query(`INSERT INTO credit_events (credit_id, event_type, from_org_id, to_org_id, from_wallet, to_wallet, amount, reason, actor_id, tx_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [p.creditId, kind, p.fromOrgId, p.toOrgId || null, from.wallet_address, to?.wallet_address || null, p.amount, p.reason || null, p.actorId, tx.txHash || null]);
     if (tx.txHash) await C.logChainTx(c, actor, { tx, type: kind === "TRANSFERRED" ? "CREDITS_TRANSFERRED" : "CREDITS_RETIRED", detail: kind === "TRANSFERRED" ? `${p.amount} credit(s) ${from.name} -> ${to.name}` : `${p.amount} credit(s) retired by ${from.name}`, projectId: credit.project_id, recordId: credit.record_id });
@@ -186,17 +198,20 @@ ops.register("CREDIT_FREEZE", {
   async submit({ creditId, frozen, caseHash, adminId }) {
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId]);
     const rec = await C.getRecord(db, credit.record_id);
-    const admin = await C.loadActor(db, adminId);
-    return chain.setBatchFrozen(C.recordChainId(rec), !!frozen, caseHash, admin?.wallet_address);
+    const actor = await C.loadActor(db, adminId);
+    const adminWallet = actor?.role === C.ROLES.ADMIN ? actor.wallet_address : null;
+    return chain.setBatchFrozen(C.recordChainId(rec), !!frozen, caseHash, adminWallet);
   },
-  async probe({ creditId, frozen }) {
+  async probe({ creditId, frozen, caseHash }) {
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId]);
     const rec = await C.getRecord(db, credit.record_id);
     const id32 = C.recordChainId(rec);
     const oc = await chain.isBatchFrozen(id32);
     if (oc !== !!frozen) return null;
     const evs = await chain.findEvents("BatchFrozen", id32);
-    const ev = evs.filter((e) => Boolean(e.args.frozen) === !!frozen).at(-1);
+    const matching = evs.filter((e) => Boolean(e.args.frozen) === !!frozen);
+    const exact = caseHash ? matching.filter((e) => e.args.caseHash === caseHash) : [];
+    const ev = (exact.length ? exact : matching).at(-1);
     return { tx: await txOf(ev) };
   },
   async finalize(c, p, tx, op) {
@@ -204,10 +219,13 @@ ops.register("CREDIT_FREEZE", {
     const actor = await C.loadActor(c, op.actor_id);
     await c.query("UPDATE carbon_credits SET is_frozen=$1 WHERE id=$2", [!!p.frozen, p.creditId]);
     if (p.disputeId) {
-      await c.query("UPDATE credit_disputes SET onchain_frozen=$1, freeze_tx_hash=COALESCE($2, freeze_tx_hash) WHERE id=$3", [!!p.frozen, tx.txHash || null, p.disputeId]);
+      await c.query(
+        "UPDATE credit_disputes SET onchain_frozen=$1, freeze_tx_hash=CASE WHEN $1 THEN COALESCE($2, freeze_tx_hash) ELSE freeze_tx_hash END WHERE id=$3",
+        [!!p.frozen, tx.txHash || null, p.disputeId]
+      );
     }
-    if (tx.txHash) await C.logChainTx(c, actor, { tx, type: p.frozen ? "CREDITS_FROZEN" : "CREDITS_UNFROZEN", detail: `Batch ${credit.batch_code} ${p.frozen ? "frozen" : "unfrozen"} on-chain`, projectId: credit.project_id, recordId: credit.record_id });
-    await audit.record(c, { actor, action: p.frozen ? "CREDITS_FROZEN_ONCHAIN" : "CREDITS_UNFROZEN_ONCHAIN", entityType: "carbon_credit", entityId: p.creditId, projectId: credit.project_id, recordId: credit.record_id, txHash: tx.txHash || null, details: { frozen: !!p.frozen, caseHash: p.caseHash } });
+    if (tx.txHash) await C.logChainTx(c, actor, { tx, type: p.frozen ? "CREDITS_FROZEN" : "CREDITS_UNFROZEN", detail: `Batch ${credit.batch_code} ${p.frozen ? "frozen" : "unfrozen"} on-chain`, projectId: credit.project_id, recordId: credit.record_id, payloadHash: p.caseHash });
+    await audit.record(c, { actor, action: p.frozen ? "CREDITS_FROZEN_ONCHAIN" : "CREDITS_UNFROZEN_ONCHAIN", entityType: "carbon_credit", entityId: p.creditId, projectId: credit.project_id, recordId: credit.record_id, txHash: tx.txHash || null, details: { frozen: !!p.frozen, caseHash: p.caseHash, disputeId: p.disputeId || null } });
     return { creditId: p.creditId, frozen: !!p.frozen };
   },
 });
@@ -219,7 +237,8 @@ ops.register("CREDIT_CANCEL", {
     const rec = await C.getRecord(db, credit.record_id);
     const org = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [holderOrgId]);
     const admin = await C.loadActor(db, adminId);
-    return chain.cancelCredits(C.recordChainId(rec), org.wallet_address, amount, caseHash, ref, admin?.wallet_address);
+    const adminWallet = admin?.role === C.ROLES.ADMIN ? admin.wallet_address : null;
+    return chain.cancelCredits(C.recordChainId(rec), org.wallet_address, amount, caseHash, ref, adminWallet);
   },
   async probe(p) {
     if (!(await chain.refUsed(p.ref))) return null;
@@ -230,6 +249,7 @@ ops.register("CREDIT_CANCEL", {
     return { tx: await txOf(evs[0]) };
   },
   async finalize(c, p, tx, op) {
+    if (p.ref && (await C.fromPg(c, "SELECT 1 FROM credit_cancellations WHERE op_ref=$1", [p.ref])).length) return { alreadyApplied: true };
     const credit = await C.one(c, "SELECT * FROM carbon_credits WHERE id=$1 FOR UPDATE", [p.creditId]);
     const org = await C.one(c, "SELECT * FROM organizations WHERE id=$1", [p.holderOrgId]);
     const actor = await C.loadActor(c, op.actor_id);
@@ -237,7 +257,9 @@ ops.register("CREDIT_CANCEL", {
     if (!bal || bal.b < p.amount) throw new Error("Registry balance is lower than the cancelled amount");
     await c.query("UPDATE credit_balances SET balance=balance-$1 WHERE credit_id=$2 AND org_id=$3", [p.amount, p.creditId, p.holderOrgId]);
     const cancelled = Number(credit.cancelled_tonnes || 0) + p.amount;
-    await c.query("UPDATE carbon_credits SET cancelled_tonnes=$1, status=$2 WHERE id=$3", [cancelled, cancelled >= Number(credit.amount_tonnes) ? "CANCELLED" : "PARTIALLY_CANCELLED", p.creditId]);
+    const retired = Number(credit.retired_tonnes || 0);
+    await c.query("UPDATE carbon_credits SET cancelled_tonnes=$1, status=$2 WHERE id=$3",
+      [cancelled, creditStatus(Number(credit.amount_tonnes), retired, cancelled, "CANCELLED"), p.creditId]);
     await c.query(`INSERT INTO credit_events (credit_id, event_type, from_org_id, from_wallet, amount, reason, actor_id, tx_hash) VALUES ($1,'CANCELLED',$2,$3,$4,$5,$6,$7)`,
       [p.creditId, p.holderOrgId, org.wallet_address, p.amount, p.reason || null, op.actor_id, tx.txHash || null]);
     await c.query(`INSERT INTO credit_cancellations (credit_id, record_id, holder_org_id, dispute_id, amount, case_hash, op_ref, tx_hash, cancelled_by, reason)
@@ -246,11 +268,11 @@ ops.register("CREDIT_CANCEL", {
     if (p.disputeId && tx.txHash) {
       await c.query("UPDATE credit_disputes SET cancellation_tx_hash=$1 WHERE id=$2", [tx.txHash, p.disputeId]);
     }
-    if (tx.txHash) await C.logChainTx(c, actor, { tx, type: "CREDITS_CANCELLED", detail: `${p.amount} credit(s) of batch ${credit.batch_code} cancelled on-chain`, projectId: credit.project_id, recordId: credit.record_id });
+    if (tx.txHash) await C.logChainTx(c, actor, { tx, type: "CREDITS_CANCELLED", detail: `${p.amount} credit(s) of batch ${credit.batch_code} cancelled on-chain`, projectId: credit.project_id, recordId: credit.record_id, payloadHash: p.caseHash });
     await audit.record(c, { actor, action: "CREDITS_CANCELLED_ONCHAIN", entityType: "carbon_credit", entityId: p.creditId, projectId: credit.project_id, recordId: credit.record_id, txHash: tx.txHash || null,
       details: { amount: p.amount, holderOrg: org.name, caseHash: p.caseHash, ref: p.ref, reason: p.reason } });
     return { creditId: p.creditId, cancelledAmount: p.amount };
   },
 });
 
-module.exports = { projectMeta };
+module.exports = { projectMeta, creditStatus };
