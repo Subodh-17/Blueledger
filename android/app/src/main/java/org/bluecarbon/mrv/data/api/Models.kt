@@ -18,7 +18,8 @@ data class UserDto(
     val email: String,
     val name: String,
     val role: String,
-    @SerializedName("organization_id") val organizationId: String?
+    @SerializedName("organizationId", alternate = ["organization_id"]) val organizationId: String? = null,
+    val organization: String? = null
 )
 
 // ── Project Models ──────────────────────────────────────────────────────────
@@ -32,19 +33,22 @@ data class ProjectDto(
     val name: String,
     @SerializedName("ecosystem_type") val ecosystemType: String,
     @SerializedName("climate_region") val climateRegion: String?,
-    @SerializedName("boundary_geojson") val boundaryGeoJson: Any?,
+    @SerializedName("geometry", alternate = ["boundary_geojson"]) val boundaryGeoJson: Any?,
     val status: String
 )
 
 // ── Record Models ───────────────────────────────────────────────────────────
 data class CreateRecordRequest(
     val projectId: String,
+    val activityType: String,
     val activityDate: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationAccuracyM: Float? = null,
     val areaHa: Double,
-    val ecosystemType: String,
-    val methodologyVersion: String,
-    val measurements: Map<String, Any>,
-    val notes: String?
+    val observations: String? = null,
+    val measurements: Map<String, Any> = emptyMap(),
+    val clientRef: String? = null
 )
 
 data class RecordResponse(
@@ -56,13 +60,15 @@ data class RecordDto(
     @SerializedName("project_id") val projectId: String,
     val code: String?,
     val status: String,
+    @SerializedName("activity_type") val activityType: String? = null,
     @SerializedName("activity_date") val activityDate: String,
-    @SerializedName("area_ha") val areaHa: Double
+    @SerializedName("area_ha") val areaHa: Double,
+    @SerializedName("client_ref") val clientRef: String? = null
 )
 
 data class SubmitRecordResponse(
     val record: RecordDto,
-    val message: String?
+    val message: String? = null
 )
 
 // ── Evidence Models ─────────────────────────────────────────────────────────
@@ -73,7 +79,7 @@ data class EvidenceUploadResponse(
 data class EvidenceDto(
     val id: String,
     @SerializedName("project_id") val projectId: String,
-    @SerializedName("record_id") val recordId: String,
+    @SerializedName("record_id") val recordId: String?,
     val kind: String,
     val sha256: String,
     @SerializedName("ipfs_cid") val ipfsCid: String?,

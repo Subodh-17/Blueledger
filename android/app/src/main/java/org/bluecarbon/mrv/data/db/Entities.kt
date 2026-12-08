@@ -34,13 +34,17 @@ data class LocalRecord(
     val remoteId: String? = null,
     val projectId: String,
     val projectCode: String,
+    val activityType: String = "MONITORING_SURVEY",
     val activityDate: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationAccuracyM: Float? = null,
     val areaHa: Double,
     val ecosystemType: String,
     val methodologyVersion: String,
     val measurementsJson: String,
     val notes: String?,
-    val syncStatus: String, // 'LOCAL_DRAFT', 'SYNC_PENDING', 'SYNCED', 'SYNC_FAILED'
+    val syncStatus: String, // 'LOCAL_DRAFT', 'SYNC_PENDING', 'SYNCING', 'SYNCED', 'SYNC_FAILED'
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

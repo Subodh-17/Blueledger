@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.*
@@ -136,6 +135,12 @@ fun EvidenceCaptureScreen(
                                         file = imgFile,
                                         kind = "FIELD_PHOTO",
                                         captureDate = today,
+                                        latitude = reading.latitude,
+                                        longitude = reading.longitude,
+                                        accuracyMeters = reading.accuracyMeters
+                                    )
+                                    recordRepo.attachGeotagIfMissing(
+                                        localId = localRecordId,
                                         latitude = reading.latitude,
                                         longitude = reading.longitude,
                                         accuracyMeters = reading.accuracyMeters

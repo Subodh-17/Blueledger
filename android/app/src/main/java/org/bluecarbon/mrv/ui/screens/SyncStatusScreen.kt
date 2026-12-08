@@ -86,7 +86,7 @@ fun SyncStatusScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Area: ${r.areaHa} ha | Ecosystem: ${r.ecosystemType}",
+                                    text = "${r.activityType} | Area: ${r.areaHa} ha | Ecosystem: ${r.ecosystemType}",
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                 )
