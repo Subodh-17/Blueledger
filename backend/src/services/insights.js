@@ -47,7 +47,7 @@ async function overview(actor) {
   const verification = await byStatus(`SELECT p.verification_status AS k, COUNT(*)::int AS n FROM projects p WHERE TRUE${s.sql} GROUP BY p.verification_status`, pr);
   const projects = Object.values(verification).reduce((a, b) => a + b, 0);
   const illustrative = await n(`SELECT COUNT(*) AS n FROM projects p WHERE p.data_origin='ILLUSTRATIVE'${s.sql}`, pr);
-  const cr = (await db.query(`SELECT COALESCE(SUM(cc.amount_tonnes),0)::float AS issued, COALESCE(SUM(cc.retired_tonnes),0)::float AS retired FROM carbon_credits cc JOIN projects p ON p.id=cc.project_id WHERE TRUE${s.sql}`, pr)).rows[0];
+  const cr = (await db.query(`SELECT COALESCE(SUM(cc.amount_tonnes),0)::float AS issued, COALESCE(SUM(cc.retired_tonnes),0)::float AS retired, COALESCE(SUM(COALESCE(cc.cancelled_tonnes,0)),0)::float AS cancelled FROM carbon_credits cc JOIN projects p ON p.id=cc.project_id WHERE TRUE${s.sql}`, pr)).rows[0];
   const awaiting = actor.role === C.ROLES.FIELD ? null : await n("SELECT COUNT(*) AS n FROM carbon_calculations WHERE is_current AND approval_status='PENDING'");
   const activity = (await db.query(`SELECT a.id, a.created_at, a.actor_name, a.actor_role, a.action, a.entity_type, a.previous_status, a.new_status, a.tx_hash, p.code AS project_code, r.code AS record_code
     FROM audit_logs a LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN monitoring_records r ON r.id=a.record_id
@@ -62,7 +62,7 @@ async function overview(actor) {
 
   return {
     scope: actor.role === C.ROLES.FIELD ? "ORGANIZATION" : "REGISTRY",
-    counts: { projects, recordsByStatus: records, evidenceByStatus: evidence, projectsByVerification: verification, assessmentsAwaitingApproval: awaiting, credits: { issued: cr.issued, retired: cr.retired, outstanding: cr.issued - cr.retired } },
+    counts: { projects, recordsByStatus: records, evidenceByStatus: evidence, projectsByVerification: verification, assessmentsAwaitingApproval: awaiting, credits: { issued: cr.issued, retired: cr.retired, cancelled: cr.cancelled, outstanding: cr.issued - cr.retired - cr.cancelled } },
     provenance: { illustrativeProjects: illustrative, totalProjects: projects },
     tasks: await tasks(actor), activity,
     series: { months, recordsSubmitted: months.map((m) => sub[m] || 0), creditsIssued: credit("ISSUED"), creditsRetired: credit("RETIRED"), creditsTransferred: credit("TRANSFERRED") },

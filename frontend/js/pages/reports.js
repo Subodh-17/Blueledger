@@ -18,14 +18,15 @@ const DEFINITIONS = [
   ["Issued", "Registry credits actually issued and recorded on the ledger."],
   ["Transferred", "Cumulative tonnes moved between organizations according to the ledger. This is movement, not a balance."],
   ["Retired", "Tonnes permanently retired."],
-  ["Outstanding", "Issued minus retired."],
+  ["Cancelled", "Tonnes permanently cancelled on-chain following an upheld dispute."],
+  ["Outstanding", "Issued minus retired and cancelled."],
 ];
 
 /** The response is checked before anything is drawn, so a malformed reply produces an error rather than misleading numbers. */
 function wellFormed(r) {
   const ok = (x) => x && typeof x === "object" && typeof x.data_origin === "string";
   const numeric = ["projects", "records_reported", "records_verified", "reported_area_ha", "verified_area_ha", "estimated_central_tco2e", "estimated_conservative_tco2e", "eligible_approved_tonnes", "issued_tonnes", "transferred_tonnes", "retired_tonnes", "outstanding_tonnes"];
-  return r && Array.isArray(r.rows) && Array.isArray(r.totals) && [...r.rows, ...r.totals].every((x) => ok(x) && numeric.every((k) => Number.isFinite(Number(x[k]))));
+  return r && Array.isArray(r.rows) && Array.isArray(r.totals) && [...r.rows, ...r.totals].every((x) => ok(x) && numeric.every((k) => Number.isFinite(Number(x[k]))) && (x.cancelled_tonnes === undefined || Number.isFinite(Number(x.cancelled_tonnes))));
 }
 const originCell = (o) => badge("origin", o);
 const heading = (key, r) => (r.groupBy === "ecosystem" ? name("eco", key) : r.groupBy === "status" ? label("record", key) : key);
@@ -78,8 +79,8 @@ export async function page(ctx, seg, query) {
     ${r.rows.length ? html`
       <h2>Field observations</h2>${section("Reported and verified records and area", ["Projects", "Reported records", "Verified records", "In review", "Needs revision", "Rejected", "Reported area (ha)", "Verified area (ha)"], (x) => [x.projects, x.records_reported, x.records_verified, x.records_in_review, x.records_needing_revision, x.records_rejected, t(x.reported_area_ha), t(x.verified_area_ha)])}
       <h2>Estimates — not credits</h2>${section("Estimated carbon quantities", ["Central estimate (tCO₂e)", "Conservative estimate (tCO₂e)"], (x) => [t(x.estimated_central_tco2e, 4), t(x.estimated_conservative_tco2e, 4)])}
-      <h2>Approved and issued credits</h2>${section("Approved eligible quantities and issued credits", ["Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Outstanding (t)"], (x) => [t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.outstanding_tonnes, 4)])}
-      <h2>Totals for the selected filters</h2>${table({ caption: "Totals computed by the registry, one row per data origin", heads: ["Data origin", "Projects", "Reported records", "Verified records", "Reported area (ha)", "Estimated central (tCO₂e)", "Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Outstanding (t)"],
-        rows: r.totals.map((x) => [originCell(x.data_origin), x.projects, x.records_reported, x.records_verified, t(x.reported_area_ha), t(x.estimated_central_tco2e, 4), t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.outstanding_tonnes, 4)]) })}
+      <h2>Approved and issued credits</h2>${section("Approved eligible quantities and issued credits", ["Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Cancelled (t)", "Outstanding (t)"], (x) => [t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.cancelled_tonnes ?? 0, 4), t(x.outstanding_tonnes, 4)])}
+      <h2>Totals for the selected filters</h2>${table({ caption: "Totals computed by the registry, one row per data origin", heads: ["Data origin", "Projects", "Reported records", "Verified records", "Reported area (ha)", "Estimated central (tCO₂e)", "Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Cancelled (t)", "Outstanding (t)"],
+        rows: r.totals.map((x) => [originCell(x.data_origin), x.projects, x.records_reported, x.records_verified, t(x.reported_area_ha), t(x.estimated_central_tco2e, 4), t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.cancelled_tonnes ?? 0, 4), t(x.outstanding_tonnes, 4)]) })}
       <ul class="small muted">${r.notes.map((n) => html`<li>${n}</li>`)}</ul>` : none}` };
 }

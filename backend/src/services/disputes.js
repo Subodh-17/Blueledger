@@ -1,20 +1,50 @@
 // backend/src/services/disputes.js — disputes against issued credit batches.
 //
 // WHAT A DISPUTE DOES: while a dispute on a batch is OPEN, UNDER_REVIEW or UPHELD, this API refuses to start transfers and retirements of
-// that batch (assertNoHold, called from credits.moveCredits). WHAT IT DOES NOT DO: it does not freeze, cancel or reverse anything on the
-// blockchain. The deployed contract has no such function, so an upheld dispute records a confirmed problem and keeps the registry hold in
-// place; it does not change the token. Anyone able to sign directly with a holder's key is not stopped by this control.
+// that batch (assertNoHold, called from credits.moveCredits) AND synchronizes an on-chain freeze (`setBatchFrozen`) via durable
+// `chain_operations` (`CREDIT_FREEZE`). When all active disputes on a batch are dismissed or withdrawn, the batch is unfrozen on-chain.
+// Upheld disputes keep the hold and on-chain freeze in place until outstanding credits are cancelled on-chain (`cancelCredits`) or resolved.
 // Every state change is one transaction: the dispute row, an append-only history event, an audit entry naming the actor, the reason, the
 // record and the assessment concerned, and the notifications.
+const crypto = require("crypto");
 const db = require("../db");
 const audit = require("./audit");
 const notify = require("./notify");
+const ops = require("./chainOps");
+require("./chainHandlers");
 const { HttpError, validator } = require("../utils/http");
 const C = require("./common");
 
 const CATEGORIES = ["EVIDENCE", "DOUBLE_COUNTING", "OWNERSHIP", "CALCULATION", "OTHER"];
 const HOLD_STATUSES = ["OPEN", "UNDER_REVIEW", "UPHELD"];
-const NOTE = "This is a registry control: transfers and retirements through this system are paused while the dispute stands. It does not freeze, cancel or reverse the on-chain token.";
+const NOTE = "Transfers and retirements are paused in the registry and the credit batch is frozen on-chain while any dispute stands. Upheld disputes keep the hold and on-chain freeze until credits are cancelled or resolved.";
+
+const caseHashOf = (creditId, disputeId, tag) =>
+  "0x" + crypto.createHash("sha256").update(`dispute:${creditId}:${disputeId}:${tag}`).digest("hex");
+
+async function cancelUnsentPendingFreeze(creditId) {
+  await db.query(
+    `UPDATE chain_operations
+     SET status='FAILED', last_error='Superseded before submission because no active disputes remain', updated_at=NOW()
+     WHERE op_type='CREDIT_FREEZE' AND status='PENDING' AND tx_hash IS NULL AND (payload->>'creditId')::int=$1 AND (payload->>'frozen')::boolean=TRUE`,
+    [creditId]
+  );
+}
+
+async function syncFreeze(actor, creditId, disputeId, frozen, tag) {
+  const caseHash = caseHashOf(creditId, disputeId, tag);
+  const key = `freeze:${creditId}:${tag}:${disputeId}`;
+  const adminId = actor?.role === C.ROLES.ADMIN ? actor.id : null;
+  if (!frozen) await cancelUnsentPendingFreeze(creditId);
+  try {
+    const out = await ops.run("CREDIT_FREEZE", key, { creditId, frozen: !!frozen, caseHash, adminId, disputeId }, { actor, opRef: null });
+    return { synced: true, frozen: !!frozen, txHash: out.tx?.txHash || null, error: null };
+  } catch (e) {
+    // Transient chain outage or pending confirmation: dispute state in PostgreSQL remains durable;
+    // chain_operations holds the PENDING/SUBMITTED freeze/unfreeze for automatic reconciliation.
+    return { synced: false, frozen: !!frozen, txHash: e.details?.txHash || null, error: e.message };
+  }
+}
 
 /** May this actor see or raise a dispute on the credit? Reviewers and NCCR always; field users through the project owner or a holding organization. */
 async function canAccess(c, actor, credit) {
@@ -38,15 +68,18 @@ async function raise(actor, creditId, body) {
   const category = v.str(body, "category", { oneOf: CATEGORIES });
   const reason = v.str(body, "reason", { min: 10, max: 2000 });
   v.done();
-  return db.tx(async (c) => {
+  const d = await db.tx(async (c) => {
     const credit = await C.one(c, "SELECT * FROM carbon_credits WHERE id=$1 FOR SHARE", [creditId], "Credit not found");
     if (!(await canAccess(c, actor, credit))) throw new HttpError(403, "You do not have access to this credit batch");
-    const d = (await c.query("INSERT INTO credit_disputes (credit_id, record_id, calculation_id, category, reason, raised_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [creditId, credit.record_id, credit.calculation_id, category, reason.trim(), actor.id])).rows[0];
-    d.project_id = credit.project_id;
-    await event(c, d, "RAISED", null, "OPEN", actor, reason.trim());
-    await notify.toRole(c, "NCCR_ADMIN", { type: "CREDIT_DISPUTE_RAISED", title: `Dispute ${d.code} raised on credit batch ${credit.batch_code || credit.id}`, body: `${category.replaceAll("_", " ").toLowerCase()} — transfers and retirements are paused`, href: `#/credits/${creditId}`, entityType: "credit_dispute", entityId: d.id, severity: "ACTION", dedupeKey: `dispute:${d.id}:raised` });
-    return { dispute: d, note: NOTE, holdsTransfers: true };
+    const row = (await c.query("INSERT INTO credit_disputes (credit_id, record_id, calculation_id, category, reason, raised_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [creditId, credit.record_id, credit.calculation_id, category, reason.trim(), actor.id])).rows[0];
+    row.project_id = credit.project_id;
+    await event(c, row, "RAISED", null, "OPEN", actor, reason.trim());
+    await notify.toRole(c, "NCCR_ADMIN", { type: "CREDIT_DISPUTE_RAISED", title: `Dispute ${row.code} raised on credit batch ${credit.batch_code || credit.id}`, body: `${category.replaceAll("_", " ").toLowerCase()} — transfers and retirements are paused and frozen on-chain`, href: `#/credits/${creditId}`, entityType: "credit_dispute", entityId: row.id, severity: "ACTION", dedupeKey: `dispute:${row.id}:raised` });
+    return row;
   });
+  const freeze = await syncFreeze(actor, creditId, d.id, true, "raise");
+  const latest = (await db.query("SELECT * FROM credit_disputes WHERE id=$1", [d.id])).rows[0] || d;
+  return { dispute: latest, note: NOTE, holdsTransfers: true, onchainFrozen: freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error };
 }
 
 async function transition(actor, id, { from, to, type, note, requireAdmin = true, raiserOnly = false, notRaiser = false }) {
@@ -68,16 +101,41 @@ async function transition(actor, id, { from, to, type, note, requireAdmin = true
 }
 
 const startReview = (actor, id) => transition(actor, id, { from: ["OPEN"], to: "UNDER_REVIEW", type: "REVIEW_STARTED", notRaiser: true });
+
 async function decide(actor, id, body) {
   const v = validator();
   const decision = v.str(body, "decision", { oneOf: ["UPHELD", "DISMISSED"] });
   const reason = v.str(body, "reason", { min: 10, max: 2000 });
   v.done();
-  return transition(actor, id, { from: ["UNDER_REVIEW"], to: decision, type: decision, note: reason.trim(), notRaiser: true });
+  const out = await transition(actor, id, { from: ["UNDER_REVIEW"], to: decision, type: decision, note: reason.trim(), notRaiser: true });
+  const creditId = out.dispute.credit_id;
+  let freeze = null;
+  if (decision === "UPHELD") {
+    const credit = await C.one(db, "SELECT is_frozen FROM carbon_credits WHERE id=$1", [creditId]);
+    if (!credit.is_frozen) freeze = await syncFreeze(actor, creditId, id, true, "upheld");
+  } else if (decision === "DISMISSED") {
+    if ((await countActive(db, creditId)) === 0) freeze = await syncFreeze(actor, creditId, id, false, "dismiss");
+  }
+  const latest = (await db.query("SELECT * FROM credit_disputes WHERE id=$1", [id])).rows[0] || out.dispute;
+  return {
+    ...out,
+    dispute: latest,
+    ...(freeze ? { onchainFrozen: freeze.frozen && freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}),
+  };
 }
+
 async function withdraw(actor, id, body = {}) {
   const note = body.reason ? String(body.reason).slice(0, 2000) : "Withdrawn by the person who raised it";
-  return transition(actor, id, { from: ["OPEN", "UNDER_REVIEW"], to: "WITHDRAWN", type: "WITHDRAWN", note, requireAdmin: false, raiserOnly: true });
+  const out = await transition(actor, id, { from: ["OPEN", "UNDER_REVIEW"], to: "WITHDRAWN", type: "WITHDRAWN", note, requireAdmin: false, raiserOnly: true });
+  const creditId = out.dispute.credit_id;
+  let freeze = null;
+  if ((await countActive(db, creditId)) === 0) freeze = await syncFreeze(actor, creditId, id, false, "withdraw");
+  const latest = (await db.query("SELECT * FROM credit_disputes WHERE id=$1", [id])).rows[0] || out.dispute;
+  return {
+    ...out,
+    dispute: latest,
+    ...(freeze ? { onchainFrozen: false, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}),
+  };
 }
 
 const COLS = `d.*, c.batch_code, c.credit_label, r.code AS record_code, u.name AS raised_by_name, rv.name AS reviewer_name`;
@@ -97,12 +155,12 @@ async function forCredit(actor, creditId) {
   if (!(await canAccess(db, actor, credit))) throw new HttpError(403, "You do not have access to this credit batch");
   const disputes = (await db.query(`SELECT ${COLS} ${FROM} WHERE d.credit_id=$1 ORDER BY d.id`, [creditId])).rows;
   const events = disputes.length ? (await db.query("SELECT e.*, u.name AS actor_name FROM credit_dispute_events e JOIN users u ON u.id=e.actor_id WHERE e.dispute_id = ANY($1) ORDER BY e.id", [disputes.map((d) => d.id)])).rows : [];
-  return { creditId, onHold: disputes.some((d) => HOLD_STATUSES.includes(d.status)), disputes: disputes.map((d) => ({ ...d, events: events.filter((e) => e.dispute_id === d.id) })), note: NOTE };
+  return { creditId, onHold: disputes.some((d) => HOLD_STATUSES.includes(d.status)), isFrozen: !!credit.is_frozen, disputes: disputes.map((d) => ({ ...d, events: events.filter((e) => e.dispute_id === d.id) })), note: NOTE };
 }
 /** Throws 409 when an unresolved dispute holds the batch. Pass the transaction client where there is one, so the check and the reservation are one unit. */
 async function assertNoHold(c, creditId) {
   const rows = (await c.query("SELECT code, status FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2) ORDER BY id", [creditId, HOLD_STATUSES])).rows;
-  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry until it is resolved. The on-chain token is not changed by this hold.`, { disputes: rows.map((r) => r.code) });
+  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry and frozen on-chain until it is resolved.`, { disputes: rows.map((r) => r.code) });
 }
 const countActive = async (c, creditId) => Number((await c.query("SELECT COUNT(*) AS n FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2)", [creditId, HOLD_STATUSES])).rows[0].n);
 

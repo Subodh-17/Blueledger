@@ -5,7 +5,7 @@
 //   verified   — records with a recorded VERIFIED decision and their area
 //   estimated  — central / conservative tCO2e from the current assessment of each record (an estimate, not a credit)
 //   eligible   — whole tonnes of assessments the NCCR administrator has approved (approved is not issued)
-//   issued     — tonnes of registry credits actually issued; retired and outstanding follow from the credit ledger
+//   issued     — tonnes of registry credits actually issued; retired, cancelled and outstanding follow from the credit ledger
 // Illustrative reference data is never added to user-entered data: data_origin is always a separate output column.
 const db = require("../db");
 const { HttpError } = require("../utils/http");
@@ -54,13 +54,14 @@ const METRICS = `
       COALESCE(SUM(k.issued), 0)::float8 AS issued_tonnes,
       COALESCE(SUM(k.transferred), 0)::float8 AS transferred_tonnes,
       COALESCE(SUM(k.retired), 0)::float8 AS retired_tonnes,
-      (COALESCE(SUM(k.issued), 0) - COALESCE(SUM(k.retired), 0))::float8 AS outstanding_tonnes`;
+      COALESCE(SUM(k.cancelled), 0)::float8 AS cancelled_tonnes,
+      (COALESCE(SUM(k.issued), 0) - COALESCE(SUM(k.retired), 0) - COALESCE(SUM(k.cancelled), 0))::float8 AS outstanding_tonnes`;
 const FROM = `
     FROM projects p
     LEFT JOIN monitoring_records r ON r.project_id = p.id AND r.status <> 'DRAFT'
     LEFT JOIN carbon_calculations c ON c.record_id = r.id AND c.is_current
     LEFT JOIN LATERAL (
-      SELECT SUM(k0.amount_tonnes) AS issued, SUM(k0.retired_tonnes) AS retired,
+      SELECT SUM(k0.amount_tonnes) AS issued, SUM(k0.retired_tonnes) AS retired, SUM(COALESCE(k0.cancelled_tonnes, 0)) AS cancelled,
              (SELECT SUM(ev.amount) FROM credit_events ev JOIN carbon_credits k1 ON k1.id = ev.credit_id WHERE k1.record_id = r.id AND ev.event_type = 'TRANSFERRED') AS transferred
       FROM carbon_credits k0 WHERE k0.record_id = r.id) k ON TRUE`;
 
@@ -93,14 +94,14 @@ async function registryReport(actor, query) {
     notes: [
       "Estimated quantities are model outputs under the stated methodology version; they are not verified or issued credits.",
       "Eligible quantities are assessments approved for issuance; only the issued column reflects credits recorded on the ledger.",
-      "Transferred is the cumulative tonnes moved between organizations according to the credit ledger (not a balance); outstanding is issued minus retired.",
+      "Transferred is the cumulative tonnes moved between organizations according to the credit ledger (not a balance); outstanding is issued minus retired and cancelled.",
       "Rows are separated by data origin; illustrative reference data is never added to user-entered data.",
     ],
   };
 }
 
 const COLUMNS = ["key", "label", "data_origin", "projects", "records_reported", "records_verified", "records_in_review", "records_needing_revision", "records_rejected",
-  "reported_area_ha", "verified_area_ha", "estimated_central_tco2e", "estimated_conservative_tco2e", "eligible_approved_tonnes", "issued_tonnes", "transferred_tonnes", "retired_tonnes", "outstanding_tonnes"];
+  "reported_area_ha", "verified_area_ha", "estimated_central_tco2e", "estimated_conservative_tco2e", "eligible_approved_tonnes", "issued_tonnes", "transferred_tonnes", "retired_tonnes", "cancelled_tonnes", "outstanding_tonnes"];
 // Spreadsheet formula injection guard: a text cell that starts with = + - @ tab or CR (including leading whitespace) is prefixed so it is read as text.
 const cell = (v) => {
   let s = v == null ? "" : String(v);

@@ -12,13 +12,14 @@ async function publicRegistry() {
     `SELECT p.code, p.name, p.ecosystem_type, p.restoration_type, p.region, p.area_hectares::float AS area_hectares, p.latitude::float AS latitude, p.longitude::float AS longitude,
        p.start_date, p.status, p.verification_status, p.credit_status, p.latest_estimate_tco2e::float AS latest_estimate_tco2e, p.data_origin, o.name AS organization,
        COALESCE((SELECT SUM(amount_tonnes) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_issued,
-       COALESCE((SELECT SUM(retired_tonnes) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_retired
+       COALESCE((SELECT SUM(retired_tonnes) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_retired,
+       COALESCE((SELECT SUM(COALESCE(cancelled_tonnes,0)) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_cancelled
      FROM projects p LEFT JOIN organizations o ON o.id=p.organization_id ORDER BY p.id`);
   const { rows: credits } = await db.query(
-    `SELECT cc.id, cc.batch_code, cc.data_origin, p.code AS project_code, r.code AS record_code, cc.amount_tonnes::float AS quantity, cc.retired_tonnes::float AS retired, cc.status, cc.credit_label, cc.tx_hash, cc.block_number, cc.issued_at, o.name AS holder
+    `SELECT cc.id, cc.batch_code, cc.data_origin, p.code AS project_code, r.code AS record_code, cc.amount_tonnes::float AS quantity, cc.retired_tonnes::float AS retired, COALESCE(cc.cancelled_tonnes,0)::float AS cancelled, cc.is_frozen, cc.status, cc.credit_label, cc.tx_hash, cc.block_number, cc.issued_at, o.name AS holder
      FROM carbon_credits cc JOIN projects p ON p.id=cc.project_id JOIN monitoring_records r ON r.id=cc.record_id JOIN organizations o ON o.id=cc.holder_org_id ORDER BY cc.id DESC`);
-  const totals = credits.reduce((a, c) => ({ issued: a.issued + c.quantity, retired: a.retired + c.retired }), { issued: 0, retired: 0 });
-  return { disclaimer: DISCLAIMER, projects, credits, totals: { ...totals, outstanding: totals.issued - totals.retired } };
+  const totals = credits.reduce((a, c) => ({ issued: a.issued + c.quantity, retired: a.retired + c.retired, cancelled: a.cancelled + c.cancelled }), { issued: 0, retired: 0, cancelled: 0 });
+  return { disclaimer: DISCLAIMER, projects, credits, totals: { ...totals, outstanding: totals.issued - totals.retired - totals.cancelled } };
 }
 
 /** Recompute the record hash from stored data and compare with the on-chain anchor. Accepts a record code or a credit batch code. */
@@ -36,7 +37,7 @@ async function verifyRecord(code) {
     disclaimer: DISCLAIMER, code: rec.code, project: project.code, projectName: project.name, status: rec.status, revision: rec.revision, provenance: rec.data_origin,
     hashes: { stored: rec.content_hash, recomputed, evidenceRootStored: rec.evidence_root, evidenceRootRecomputed: evidence.length ? C.evidenceRootOf(evidence) : null },
     anchorTx: rec.anchor_tx_hash, onChain: null, network: null,
-    credit: credit ? { batch: credit.batch_code, quantity: Number(credit.amount_tonnes), retired: Number(credit.retired_tonnes), status: credit.status, issuedAt: credit.issued_at, txHash: credit.tx_hash, label: credit.credit_label } : null, events,
+    credit: credit ? { batch: credit.batch_code, quantity: Number(credit.amount_tonnes), retired: Number(credit.retired_tonnes), cancelled: Number(credit.cancelled_tonnes || 0), isFrozen: !!credit.is_frozen, status: credit.status, issuedAt: credit.issued_at, txHash: credit.tx_hash, label: credit.credit_label } : null, events,
   };
   try {
     const oc = await chain.getRecord(C.recordChainId(rec));
@@ -70,7 +71,7 @@ async function transactions(query = {}) {
 async function adminStats() {
   const scalar = async (q) => Number((await db.query(q)).rows[0].n);
   const byStatus = async (t, col) => Object.fromEntries((await db.query(`SELECT ${col} AS k, COUNT(*)::int AS n FROM ${t} GROUP BY ${col}`)).rows.map((r) => [r.k, r.n]));
-  const credits = (await db.query("SELECT COALESCE(SUM(amount_tonnes),0)::float AS issued, COALESCE(SUM(retired_tonnes),0)::float AS retired FROM carbon_credits")).rows[0];
+  const credits = (await db.query("SELECT COALESCE(SUM(amount_tonnes),0)::float AS issued, COALESCE(SUM(retired_tonnes),0)::float AS retired, COALESCE(SUM(COALESCE(cancelled_tonnes,0)),0)::float AS cancelled FROM carbon_credits")).rows[0];
   return {
     projects: await scalar("SELECT COUNT(*) AS n FROM projects"),
     projectsByVerification: await byStatus("projects", "verification_status"),
@@ -80,7 +81,7 @@ async function adminStats() {
     awaitingNccrApproval: await scalar("SELECT COUNT(*) AS n FROM carbon_calculations WHERE is_current AND approval_status='PENDING'"),
     approvedAwaitingIssuance: await scalar("SELECT COUNT(*) AS n FROM carbon_calculations c WHERE is_current AND approval_status='APPROVED' AND NOT EXISTS (SELECT 1 FROM carbon_credits k WHERE k.record_id=c.record_id)"),
     calculations: { current: await scalar("SELECT COUNT(*) AS n FROM carbon_calculations WHERE is_current"), approved: await scalar("SELECT COUNT(*) AS n FROM carbon_calculations WHERE is_current AND approval_status='APPROVED'") },
-    credits: { issued: credits.issued, retired: credits.retired, outstanding: credits.issued - credits.retired },
+    credits: { issued: credits.issued, retired: credits.retired, cancelled: credits.cancelled, outstanding: credits.issued - credits.retired - credits.cancelled },
     chainTransactions: await scalar("SELECT COUNT(*) AS n FROM blockchain_transactions"),
     auditEntries: await scalar("SELECT COUNT(*) AS n FROM audit_logs"),
     users: await scalar("SELECT COUNT(*) AS n FROM users WHERE is_active"),
