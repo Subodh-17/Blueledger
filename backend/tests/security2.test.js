@@ -274,11 +274,11 @@ test("evidence.rescan deletes infected file from disk only when no other active 
 
   scannerSvc.scan = async () => ({ status: "INFECTED", engine: "TestScanner", signature: "Test.EICAR.Marker" });
   try {
-    const res1 = await env.as("verifier").post(`/api/evidence/${evA.body.evidence.id}/rescan`);
+    const res1 = await env.as("admin").post(`/api/evidence/${evA.body.evidence.id}/rescan`);
     assert.equal(res1.status, 422);
     assert.ok(fs.existsSync(diskPath), "file retained while another active row (evB) references it");
 
-    const res2 = await env.as("verifier").post(`/api/evidence/${evB.body.evidence.id}/rescan`);
+    const res2 = await env.as("admin").post(`/api/evidence/${evB.body.evidence.id}/rescan`);
     assert.equal(res2.status, 422);
     assert.ok(!fs.existsSync(diskPath), "infected file removed once zero active rows reference it");
     assert.equal((await env.as("fieldB").get(`/api/evidence/${evB.body.evidence.id}`)).body.evidence.storage_status, "MISSING");

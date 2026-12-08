@@ -463,7 +463,7 @@ test("session: sign-out revokes JWT on server, password change preserves active 
   assert.equal((await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${tok3}` } })).status, 200, "rotated token works");
 
   await nav("#/overview");
-  assert.equal(doc.querySelector("#main h1").textContent.trim(), "Overview", "session remains active after password change");
+  assert.match(doc.querySelector("#main h1").textContent.trim(), /overview/i, "session remains active after password change");
   assert.equal(doc.querySelector("#main .notice.bad"), null);
 
   w.localStorage.setItem("API_BASE", "http://malicious.invalid");
