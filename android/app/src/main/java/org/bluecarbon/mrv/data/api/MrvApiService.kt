@@ -17,7 +17,6 @@ interface MrvApiService {
 
     @POST("api/records")
     suspend fun createRecord(
-        @Header("X-Idempotency-Key") idempotencyKey: String,
         @Body request: CreateRecordRequest
     ): Response<RecordResponse>
 
@@ -29,10 +28,11 @@ interface MrvApiService {
         @Part("recordId") recordId: RequestBody,
         @Part("kind") kind: RequestBody,
         @Part("captureDate") captureDate: RequestBody,
-        @Part("sha256") sha256: RequestBody,
         @Part("latitude") latitude: RequestBody?,
         @Part("longitude") longitude: RequestBody?,
-        @Part("accuracyMeters") accuracyMeters: RequestBody?
+        @Part("altitudeM") altitudeM: RequestBody?,
+        @Part("platform") platform: RequestBody?,
+        @Part("notes") notes: RequestBody?
     ): Response<EvidenceUploadResponse>
 
     @POST("api/records/{id}/submit")

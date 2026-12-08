@@ -26,7 +26,7 @@ interface RecordDao {
     @Query("SELECT * FROM local_records WHERE localId = :localId")
     suspend fun getRecordById(localId: String): LocalRecord?
 
-    @Query("SELECT * FROM local_records WHERE syncStatus = 'SYNC_PENDING' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM local_records WHERE syncStatus IN ('SYNC_PENDING', 'SYNCING') ORDER BY createdAt ASC")
     suspend fun getPendingRecords(): List<LocalRecord>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -38,6 +38,9 @@ interface RecordDao {
     @Query("UPDATE local_records SET syncStatus = :status, remoteId = :remoteId, updatedAt = :timestamp WHERE localId = :localId")
     suspend fun updateSyncStatus(localId: String, status: String, remoteId: String?, timestamp: Long = System.currentTimeMillis())
 
+    @Query("UPDATE local_records SET latitude = :latitude, longitude = :longitude, locationAccuracyM = :accuracyMeters, updatedAt = :timestamp WHERE localId = :localId AND (latitude IS NULL OR longitude IS NULL)")
+    suspend fun updateGeotagIfMissing(localId: String, latitude: Double, longitude: Double, accuracyMeters: Float?, timestamp: Long = System.currentTimeMillis())
+
     @Delete
     suspend fun deleteRecord(record: LocalRecord)
 }
@@ -47,7 +50,7 @@ interface EvidenceDao {
     @Query("SELECT * FROM local_evidence_queue WHERE localRecordId = :localRecordId")
     fun getEvidenceForRecord(localRecordId: String): Flow<List<LocalEvidence>>
 
-    @Query("SELECT * FROM local_evidence_queue WHERE syncStatus = 'PENDING_UPLOAD' ORDER BY createdAt ASC")
+    @Query("SELECT * FROM local_evidence_queue WHERE syncStatus IN ('PENDING_UPLOAD', 'UPLOADING') ORDER BY createdAt ASC")
     suspend fun getPendingEvidence(): List<LocalEvidence>
 
     @Query("SELECT COUNT(*) FROM local_evidence_queue WHERE localRecordId = :localRecordId AND syncStatus != 'UPLOADED'")

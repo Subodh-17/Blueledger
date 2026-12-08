@@ -9,6 +9,14 @@ android {
     namespace 'org.bluecarbon.mrv'
     compileSdk 34
 
+    def debugBaseUrl = (project.findProperty("blueledgerDebugBaseUrl") ?: "http://10.0.2.2:4000/").toString()
+    if (!debugBaseUrl.endsWith("/")) debugBaseUrl += "/"
+    def releaseBaseUrl = (project.findProperty("blueledgerBaseUrl") ?: System.getenv("BLUELEDGER_BASE_URL") ?: "https://api.blueledger.example/").toString()
+    if (!releaseBaseUrl.endsWith("/")) releaseBaseUrl += "/"
+    if (!releaseBaseUrl.startsWith("https://")) {
+        throw new GradleException("Release BASE_URL must use https:// (got: ${releaseBaseUrl})")
+    }
+
     defaultConfig {
         applicationId "org.bluecarbon.mrv"
         minSdk 26
@@ -20,18 +28,19 @@ android {
         vectorDrawables {
             useSupportLibrary true
         }
-
-        buildConfigField "String", "BASE_URL", "\"http://10.0.2.2:4000/\""
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            buildConfigField "String", "BASE_URL", "\"${releaseBaseUrl}\""
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             applicationIdSuffix ".debug"
             debuggable true
+            buildConfigField "String", "BASE_URL", "\"${debugBaseUrl}\""
         }
     }
 
@@ -56,6 +65,19 @@ android {
         resources {
             excludes += '/META-INF/{AL2.0,LGPL2.1}'
         }
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// Prevent concurrent Room KSP schema writes between debug and release variants during `./gradlew test`.
+tasks.configureEach { t ->
+    if (t.name == "kspReleaseKotlin") {
+        t.mustRunAfter("kspDebugKotlin")
+    } else if (t.name == "kspReleaseUnitTestKotlin") {
+        t.mustRunAfter("kspDebugUnitTestKotlin")
     }
 }
 

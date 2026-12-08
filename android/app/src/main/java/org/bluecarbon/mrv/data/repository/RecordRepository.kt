@@ -15,27 +15,44 @@ class RecordRepository(
     suspend fun createDraft(
         projectId: String,
         projectCode: String,
+        activityType: String = "MONITORING_SURVEY",
         activityDate: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locationAccuracyM: Float? = null,
         areaHa: Double,
         ecosystemType: String,
         methodologyVersion: String = "IPCC-WS2013-T1-v1",
         measurements: Map<String, Any>,
-        notes: String?
+        observations: String?
     ): LocalRecord {
         val record = LocalRecord(
             localId = UUID.randomUUID().toString(),
             projectId = projectId,
             projectCode = projectCode,
+            activityType = activityType,
             activityDate = activityDate,
+            latitude = latitude,
+            longitude = longitude,
+            locationAccuracyM = locationAccuracyM,
             areaHa = areaHa,
             ecosystemType = ecosystemType,
             methodologyVersion = methodologyVersion,
             measurementsJson = gson.toJson(measurements),
-            notes = notes,
+            notes = observations,
             syncStatus = "LOCAL_DRAFT"
         )
         recordDao.insertRecord(record)
         return record
+    }
+
+    suspend fun attachGeotagIfMissing(
+        localId: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float?
+    ) {
+        recordDao.updateGeotagIfMissing(localId, latitude, longitude, accuracyMeters)
     }
 
     suspend fun queueForSync(localId: String) {
