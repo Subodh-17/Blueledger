@@ -223,3 +223,66 @@ test("consequential actions are denied across organizations and roles (approve, 
   assert.equal((await db.query("SELECT balance::float b FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [credit.id, env.orgs.a])).rows[0].b, Number(credit.amount_tonnes), "nothing moved");
   void tokV; void dec;
 });
+
+test("concurrent evidence.replace serializes atomically without duplicate replacements or orphan files", async () => {
+  const baseEv = await up(png("replace-base"));
+  assert.equal(baseEv.status, 201);
+  const oldId = baseEv.body.evidence.id;
+
+  const buf1 = png("replace-race-one"), buf2 = png("replace-race-two");
+  const sha1 = crypto.createHash("sha256").update(buf1).digest("hex");
+  const sha2 = crypto.createHash("sha256").update(buf2).digest("hex");
+
+  const sendReplace = (buf, name) => {
+    const fd = new FormData();
+    fd.append("file", new Blob([buf], { type: "image/png" }), name);
+    fd.append("kind", "FIELD_PHOTO");
+    fd.append("captureDate", "2026-06-02");
+    return fetch(`${env.base}/api/evidence/${oldId}/replace`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.tokens.fieldA}` },
+      body: fd,
+    }).then(async (res) => ({ status: res.status, body: await res.json().catch(() => ({})) }));
+  };
+
+  const [r1, r2] = await Promise.all([sendReplace(buf1, "r1.png"), sendReplace(buf2, "r2.png")]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409], `expected one 201 and one 409, got ${JSON.stringify([r1, r2])}`);
+
+  const replacements = (await db.query("SELECT id, sha256 FROM evidence WHERE supersedes_id=$1", [oldId])).rows;
+  assert.equal(replacements.length, 1, "exactly one replacement row exists");
+  const oldRow = (await db.query("SELECT superseded_at FROM evidence WHERE id=$1", [oldId])).rows[0];
+  assert.ok(oldRow.superseded_at, "original evidence marked superseded");
+
+  const losingSha = replacements[0].sha256 === sha1 ? sha2 : sha1;
+  assert.ok(!fs.readdirSync(cfg.uploadDir).some((f) => f.startsWith(losingSha)), "losing concurrent replacement left no orphaned file on disk");
+});
+
+test("evidence.rescan deletes infected file from disk only when no other active row references the same storage_uri", async () => {
+  const scannerSvc = require("../src/services/scanner");
+  const origScan = scannerSvc.scan;
+  const pB = (await env.as("admin").post("/api/projects", projectBody(env.orgs.b, { name: "Shared File Isolation Project" }))).body.project;
+  const rB = (await env.as("fieldB").post("/api/records", recordBody(pB.id))).body.record;
+  const sharedBuf = png("shared-infected-bytes");
+  const evA = await env.as("fieldA").upload({ projectId: P.id, recordId: R.id, kind: "FIELD_PHOTO", captureDate: "2026-06-01" }, sharedBuf, "sharedA.png");
+  const evB = await env.as("fieldB").upload({ projectId: pB.id, recordId: rB.id, kind: "FIELD_PHOTO", captureDate: "2026-06-01" }, sharedBuf, "sharedB.png");
+  assert.equal(evA.status, 201); assert.equal(evB.status, 201);
+
+  const storageUri = (await db.query("SELECT storage_uri FROM evidence WHERE id=$1", [evA.body.evidence.id])).rows[0].storage_uri;
+  const diskPath = path.join(cfg.uploadDir, storageUri);
+  assert.ok(fs.existsSync(diskPath));
+
+  scannerSvc.scan = async () => ({ status: "INFECTED", engine: "TestScanner", signature: "Test.EICAR.Marker" });
+  try {
+    const res1 = await env.as("verifier").post(`/api/evidence/${evA.body.evidence.id}/rescan`);
+    assert.equal(res1.status, 422);
+    assert.ok(fs.existsSync(diskPath), "file retained while another active row (evB) references it");
+
+    const res2 = await env.as("verifier").post(`/api/evidence/${evB.body.evidence.id}/rescan`);
+    assert.equal(res2.status, 422);
+    assert.ok(!fs.existsSync(diskPath), "infected file removed once zero active rows reference it");
+    assert.equal((await env.as("fieldB").get(`/api/evidence/${evB.body.evidence.id}`)).body.evidence.storage_status, "MISSING");
+  } finally {
+    scannerSvc.scan = origScan;
+  }
+});

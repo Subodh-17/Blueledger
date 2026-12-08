@@ -16,9 +16,19 @@ const C = require("./common");
 const KINDS = ["FIELD_PHOTO", "DRONE_IMAGERY", "REMOTE_SENSING", "DOCUMENT"]; // kinds a user may choose on the generic upload
 const ALL_KINDS = [...KINDS, "GEOSPATIAL"]; // GEOSPATIAL is created only by the validating import in services/geospatial.js
 const DECISIONS = ["VERIFIED", "REJECTED", "NEEDS_REVISION"];
+const EDITABLE_RECORD_STATUSES = ["DRAFT", "NEEDS_REVISION"];
 
-// options (internal callers only): kind forces the kind, allowGeo admits a .geojson file, afterInsert(c, row) runs inside the same transaction as the insert.
-async function add(actor, body, file, { allowSvg = false, origin = "USER_ENTERED", kind: forcedKind, allowGeo = false, afterInsert } = {}) {
+function assertRecordAttachable(actor, record, projectId) {
+  if (record.project_id !== projectId) throw new HttpError(400, "Record belongs to a different project");
+  if (!EDITABLE_RECORD_STATUSES.includes(record.status)) {
+    throw new HttpError(409, `Evidence can only be attached while the record is a draft or awaiting revision (is ${record.status})`);
+  }
+  if (actor.role === C.ROLES.FIELD && record.submitted_by !== actor.id) {
+    throw new HttpError(403, "Only the record's submitter can attach evidence");
+  }
+}
+
+async function prepareUpload(actor, body, file, { allowSvg = false, origin = "USER_ENTERED", kind: forcedKind, allowGeo = false } = {}) {
   const v = validator();
   const projectId = v.num(body, "projectId", { int: true, min: 1 });
   const kind = forcedKind || v.str(body, "kind", { oneOf: KINDS });
@@ -39,12 +49,7 @@ async function add(actor, body, file, { allowSvg = false, origin = "USER_ENTERED
   C.assertProjectAccess(actor, project);
   if (project.status !== "ACTIVE") throw new HttpError(409, "Project is not active");
   if (capturedAt && capturedAt < String(project.start_date).slice(0, 10)) throw new HttpError(400, "Validation failed", { captureDate: "cannot be before the project start date" });
-  if (recordId) {
-    const record = await C.getRecord(db, recordId);
-    if (record.project_id !== projectId) throw new HttpError(400, "Record belongs to a different project");
-    if (!["DRAFT", "NEEDS_REVISION"].includes(record.status)) throw new HttpError(409, `Evidence can only be attached while the record is a draft or awaiting revision (is ${record.status})`);
-    if (actor.role === C.ROLES.FIELD && record.submitted_by !== actor.id) throw new HttpError(403, "Only the record's submitter can attach evidence");
-  }
+  if (recordId) assertRecordAttachable(actor, await C.getRecord(db, recordId), projectId);
 
   let saved = null, pin = { cid: null, status: "REFERENCE_ONLY", ipfsStatus: "NOT_CONFIGURED" }, meta = null, scan = { status: "NOT_SCANNED" };
   if (file) {
@@ -66,32 +71,58 @@ async function add(actor, body, file, { allowSvg = false, origin = "USER_ENTERED
     saved = { ...v2, ...st };
     pin = { cid: null, status: "HASHED", ipfsStatus: cfgAll.ipfs.provider === "none" ? "NOT_CONFIGURED" : "PENDING" }; // pinning happens after the upload is stored, and is only reported once verified
   }
+  return {
+    projectId, kind, capturedAt, latitude, longitude, altitude, platform, notes, externalRef, recordId,
+    saved, pin, meta, scan, origin, filename: file?.originalname?.slice(0, 250) || null,
+  };
+}
 
-  return db.tx(async (c) => {
-    if (saved) {
-      const dup = await C.fromPg(c, "SELECT code FROM evidence WHERE sha256=$1 AND project_id=$2", [saved.sha256, projectId]);
-      if (dup.length) throw new HttpError(409, `This exact file is already registered as ${dup[0].code} for this project`, { duplicateOf: dup[0].code });
-    }
-    const { rows } = await c.query(
-      `INSERT INTO evidence (project_id, record_id, uploader_id, filename, storage_uri, ipfs_cid, ipfs_status, kind, latitude, longitude, captured_at,
-         sha256, mime_type, size_bytes, external_ref, platform, altitude_m, notes, processing_status, data_origin, file_metadata, metadata_extracted_at,
-         scan_status, scan_engine, scanned_at, encrypted, enc_key_id, enc_wrapped_key, stored_sha256, stored_size)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING *`,
-      [projectId, recordId || null, actor.id, file?.originalname?.slice(0, 250) || null, saved?.file || null, pin.cid, pin.ipfsStatus, kind, latitude ?? null, longitude ?? null,
-       capturedAt ? (capturedAt.includes('T') ? capturedAt : capturedAt + 'T00:00:00Z') : null, saved?.sha256 || null, saved?.mime || null, saved?.size || null, externalRef || null, platform || null, altitude ?? null,
-       notes || null, pin.status, origin, meta, meta ? new Date() : null,
-       scan.status === "CLEAN" ? "CLEAN" : scan.status === "SCAN_UNAVAILABLE" ? "SCAN_UNAVAILABLE" : scan.status === "SCAN_ERROR" ? "SCAN_ERROR" : "NOT_SCANNED", scan.engine || null, scan.status === "CLEAN" ? new Date() : null,
-       !!saved?.encrypted, saved?.keyId || null, saved?.wrappedKey || null, saved?.storedSha256 || null, saved?.storedSize || null]);
-    const e = rows[0];
-    const code = `EV-${C.pad(e.id, 5)}`;
-    await c.query("UPDATE evidence SET code=$1 WHERE id=$2", [code, e.id]);
-    e.code = code;
-    if (afterInsert) await afterInsert(c, e);
-    if (cfgAll.ipfs.provider !== "none" && saved) setImmediate(() => ipfs.attempt(e.id).catch(() => {}));
-    await audit.record(c, { actor, action: "EVIDENCE_UPLOADED", entityType: "evidence", entityId: e.id, projectId, recordId: recordId || null, newStatus: "PENDING",
-      details: { code, kind, filename: e.filename, sha256: e.sha256, ipfsCid: e.ipfs_cid, ipfsStatus: e.ipfs_status, referenceOnly: !file } });
-    return e;
-  });
+async function insertEvidenceTx(c, actor, prep, { afterInsert, supersedesId = null } = {}) {
+  if (prep.saved) {
+    const dup = await C.fromPg(c, "SELECT code FROM evidence WHERE sha256=$1 AND project_id=$2", [prep.saved.sha256, prep.projectId]);
+    if (dup.length) throw new HttpError(409, `This exact file is already registered as ${dup[0].code} for this project`, { duplicateOf: dup[0].code });
+  }
+  const { rows } = await c.query(
+    `INSERT INTO evidence (project_id, record_id, uploader_id, filename, storage_uri, ipfs_cid, ipfs_status, kind, latitude, longitude, captured_at,
+       sha256, mime_type, size_bytes, external_ref, platform, altitude_m, notes, processing_status, data_origin, file_metadata, metadata_extracted_at,
+       scan_status, scan_engine, scanned_at, encrypted, enc_key_id, enc_wrapped_key, stored_sha256, stored_size, supersedes_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31) RETURNING *`,
+    [prep.projectId, prep.recordId || null, actor.id, prep.filename, prep.saved?.file || null, prep.pin.cid, prep.pin.ipfsStatus, prep.kind, prep.latitude ?? null, prep.longitude ?? null,
+     prep.capturedAt ? (prep.capturedAt.includes("T") ? prep.capturedAt : prep.capturedAt + "T00:00:00Z") : null, prep.saved?.sha256 || null, prep.saved?.mime || null, prep.saved?.size || null,
+     prep.externalRef || null, prep.platform || null, prep.altitude ?? null, prep.notes || null, prep.pin.status, prep.origin, prep.meta, prep.meta ? new Date() : null,
+     prep.scan.status === "CLEAN" ? "CLEAN" : prep.scan.status === "SCAN_UNAVAILABLE" ? "SCAN_UNAVAILABLE" : prep.scan.status === "SCAN_ERROR" ? "SCAN_ERROR" : "NOT_SCANNED",
+     prep.scan.engine || null, prep.scan.status === "CLEAN" ? new Date() : null,
+     !!prep.saved?.encrypted, prep.saved?.keyId || null, prep.saved?.wrappedKey || null, prep.saved?.storedSha256 || null, prep.saved?.storedSize || null, supersedesId]);
+  const e = rows[0];
+  const code = `EV-${C.pad(e.id, 5)}`;
+  await c.query("UPDATE evidence SET code=$1 WHERE id=$2", [code, e.id]);
+  e.code = code;
+  if (afterInsert) await afterInsert(c, e);
+  await audit.record(c, { actor, action: "EVIDENCE_UPLOADED", entityType: "evidence", entityId: e.id, projectId: prep.projectId, recordId: prep.recordId || null, newStatus: "PENDING",
+    details: { code, kind: prep.kind, filename: e.filename, sha256: e.sha256, ipfsCid: e.ipfs_cid, ipfsStatus: e.ipfs_status, referenceOnly: !prep.saved } });
+  return e;
+}
+
+async function cleanupUnreferencedFile(saved) {
+  if (!saved?.file) return;
+  try {
+    const refs = (await db.query("SELECT 1 FROM evidence WHERE storage_uri=$1 LIMIT 1", [saved.file])).rowCount;
+    if (refs === 0) storage.remove(saved.file);
+  } catch { /* best-effort cleanup */ }
+}
+
+// options (internal callers only): kind forces the kind, allowGeo admits a .geojson file, afterInsert(c, row) runs inside the same transaction as the insert.
+async function add(actor, body, file, opts = {}) {
+  const prep = await prepareUpload(actor, body, file, opts);
+  let e;
+  try {
+    e = await db.tx((c) => insertEvidenceTx(c, actor, prep, { afterInsert: opts.afterInsert }));
+  } catch (err) {
+    await cleanupUnreferencedFile(prep.saved);
+    throw err;
+  }
+  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(e.id).catch(() => {}));
+  return e;
 }
 
 const COLS = `e.id, e.code, e.project_id, e.record_id, e.filename, e.kind, e.captured_at, e.latitude, e.longitude, e.sha256, e.ipfs_cid, e.ipfs_status, e.mime_type, e.size_bytes,
@@ -167,8 +198,17 @@ async function rescan(actor, id) {
   if (!e.storage_uri || !storage.exists(e.storage_uri)) throw new HttpError(409, "No stored file is available for this evidence item");
   const r = await scanner.scan(storage.readStored(e));
   if (r.status === "INFECTED") {
-    await db.tx(async (c) => { await c.query("UPDATE evidence SET verification_status='REJECTED', review_notes=$2, reviewed_at=NOW(), scan_status='SCAN_ERROR' WHERE id=$1", [id, `Rejected: malware signature ${r.signature}`]);
-      await audit.record(c, { actor, action: "EVIDENCE_MALWARE_DETECTED", entityType: "evidence", entityId: id, projectId: e.project_id, recordId: e.record_id, previousStatus: e.verification_status, newStatus: "REJECTED", details: { code: e.code, signature: r.signature } }); });
+    await db.tx(async (c) => {
+      const locked = await C.one(c, "SELECT * FROM evidence WHERE id=$1 FOR UPDATE", [id], "Evidence not found");
+      await c.query("UPDATE evidence SET verification_status='REJECTED', review_notes=$2, reviewed_at=NOW(), scan_status='SCAN_ERROR' WHERE id=$1", [id, `Rejected: malware signature ${r.signature}`]);
+      const refs = Number((await c.query(
+        "SELECT COUNT(*)::int AS n FROM evidence WHERE id<>$1 AND storage_uri=$2 AND superseded_at IS NULL AND verification_status<>'REJECTED'",
+        [id, locked.storage_uri]
+      )).rows[0].n);
+      const removed = refs === 0 ? storage.remove(locked.storage_uri) : false;
+      await audit.record(c, { actor, action: "EVIDENCE_MALWARE_DETECTED", entityType: "evidence", entityId: id, projectId: locked.project_id, recordId: locked.record_id, previousStatus: locked.verification_status, newStatus: "REJECTED",
+        details: { code: locked.code, signature: r.signature, fileRemoved: removed } });
+    });
     throw new HttpError(422, `Malware detected (${r.signature}); the evidence item was rejected`);
   }
   await db.tx(async (c) => { await c.query("UPDATE evidence SET scan_status=$1::varchar, scan_engine=$2, scanned_at=CASE WHEN $1::varchar='CLEAN' THEN NOW() ELSE scanned_at END WHERE id=$3", [r.status, r.engine || null, id]);
@@ -176,20 +216,35 @@ async function rescan(actor, id) {
   return r;
 }
 
-/** Replace an evidence item while its record is still editable. The old item is kept (superseded), never overwritten or deleted. */
+/** Replace an evidence item atomically while its record is still editable. The old item is kept (superseded), never overwritten or deleted. */
 async function replace(actor, oldId, body, file) {
   const old = await C.one(db, "SELECT * FROM evidence WHERE id=$1", [oldId], "Evidence not found");
   if (old.superseded_at) throw new HttpError(409, "This evidence item was already replaced");
   if (!old.record_id) throw new HttpError(409, "Only evidence attached to a record can be replaced");
-  const created = await add(actor, { ...body, projectId: old.project_id, recordId: old.record_id, kind: body.kind || old.kind }, file);
-  await db.tx(async (c) => {
-    await c.query("UPDATE evidence SET supersedes_id=$1 WHERE id=$2", [oldId, created.id]);
-    await c.query("UPDATE evidence SET superseded_at=NOW(), verification_status='PENDING' WHERE id=$1", [oldId]);
-    await c.query("INSERT INTO evidence_reviews (evidence_id, reviewer_id, decision, notes, content_sha256) VALUES ($1,$2,'SUPERSEDED',$3,$4)", [oldId, actor.id, `Replaced by ${created.code}`, old.sha256]);
-    await audit.record(c, { actor, action: "EVIDENCE_REPLACED", entityType: "evidence", entityId: oldId, projectId: old.project_id, recordId: old.record_id, details: { replacedBy: created.code, previousSha256: old.sha256 } });
-  });
-  return { ...created, supersedes_id: oldId };
+  const prep = await prepareUpload(actor, { ...body, projectId: old.project_id, recordId: old.record_id, kind: body.kind || old.kind }, file);
+
+  let created;
+  try {
+    created = await db.tx(async (c) => {
+      const lockedOld = await C.one(c, "SELECT * FROM evidence WHERE id=$1 FOR UPDATE", [oldId], "Evidence not found");
+      if (lockedOld.superseded_at) throw new HttpError(409, "This evidence item was already replaced");
+      if (!lockedOld.record_id) throw new HttpError(409, "Only evidence attached to a record can be replaced");
+      assertRecordAttachable(actor, await C.getRecord(c, lockedOld.record_id, { lock: true }), lockedOld.project_id);
+
+      const ins = await insertEvidenceTx(c, actor, prep, { supersedesId: oldId });
+      await c.query("UPDATE evidence SET superseded_at=NOW(), verification_status='PENDING' WHERE id=$1", [oldId]);
+      await c.query("INSERT INTO evidence_reviews (evidence_id, reviewer_id, decision, notes, content_sha256) VALUES ($1,$2,'SUPERSEDED',$3,$4)", [oldId, actor.id, `Replaced by ${ins.code}`, lockedOld.sha256]);
+      await audit.record(c, { actor, action: "EVIDENCE_REPLACED", entityType: "evidence", entityId: oldId, projectId: lockedOld.project_id, recordId: lockedOld.record_id, details: { replacedBy: ins.code, previousSha256: lockedOld.sha256 } });
+      return ins;
+    });
+  } catch (err) {
+    await cleanupUnreferencedFile(prep.saved);
+    throw err;
+  }
+  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(created.id).catch(() => {}));
+  return created;
 }
+
 async function history(actor, id) {
   const e = await get(actor, id);
   const reviews = (await db.query("SELECT r.*, u.name AS reviewer_name FROM evidence_reviews r LEFT JOIN users u ON u.id=r.reviewer_id WHERE evidence_id=$1 ORDER BY r.id", [id])).rows;

@@ -1,5 +1,6 @@
 // Administration (users, organizations, chain roles, system health and configuration), audit log, and account settings.
 import * as gov from "./governance.js";
+import { setToken } from "../api.js";
 import { html, raw, badge, name, num, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData, actionLabel, label } from "../util.js";
 
 export async function page(ctx, seg, query) {
@@ -86,7 +87,8 @@ export async function account(ctx) {
   ctx.form("pw", async (f) => {
     const g = (n) => f.elements[n].value; f.querySelectorAll(".field-error").forEach((x) => (x.textContent = ""));
     if (g("newPassword") !== g("confirm")) { f.querySelector("#confirm-err").textContent = "The passwords do not match."; return f.elements.confirm.focus(); }
-    await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/auth/change-password", { currentPassword: g("currentPassword"), newPassword: g("newPassword") }), "Password changed").catch((e) => { if (e.details) Object.entries(e.details).forEach(([k, v]) => { const el = f.querySelector(`#${k === "currentPassword" ? "currentPassword" : "newPassword"}-err`); if (el) el.textContent = v; }); throw e; });
+    const r = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/auth/change-password", { currentPassword: g("currentPassword"), newPassword: g("newPassword") }), "Password changed").catch((e) => { if (e.details) Object.entries(e.details).forEach(([k, v]) => { const el = f.querySelector(`#${k === "currentPassword" ? "currentPassword" : "newPassword"}-err`); if (el) el.textContent = v; }); throw e; });
+    if (r?.token) setToken(r.token);
     f.reset();
   });
   const u = ctx.user;

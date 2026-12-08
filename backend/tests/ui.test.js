@@ -425,6 +425,56 @@ test("navigation: a slow page that finishes after the user moved on does not ove
   assert.ok(main.querySelector("[data-action=ev-view], table"), "its content is in place");
 });
 
+test("session: sign-out revokes JWT on server, password change preserves active session, and unsafe API_BASE is rejected", async () => {
+  const adminTok = await apiToken("admin@nccr.example");
+  const email = "ui.auth.check@example.com";
+  await fetch(`${base}/api/users`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: "UI Auth User", email, role: "FIELD_USER", organizationId: 1, password: cfg.referencePassword }),
+  });
+
+  await login(email);
+  const tok1 = w.sessionStorage.getItem("bcr_token");
+  assert.ok(tok1);
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${tok1}` } })).status, 200);
+
+  ev(doc.querySelector("[data-action=logout]"));
+  await sleep(600);
+  assert.equal(w.sessionStorage.getItem("bcr_token"), null, "client token cleared on logout");
+  assert.match(doc.body.textContent, /Sign in/);
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${tok1}` } })).status, 401, "logout revoked JWT on server");
+
+  await login(email);
+  const tok2 = w.sessionStorage.getItem("bcr_token");
+  assert.ok(tok2 && tok2 !== tok1);
+  await nav("#/account");
+  const pwForm = doc.querySelector("form[data-form=pw]");
+  pwForm.elements.currentPassword.value = cfg.referencePassword;
+  pwForm.elements.newPassword.value = "Rotated-Password-2026";
+  pwForm.elements.confirm.value = "Rotated-Password-2026";
+  ev(pwForm, "submit");
+  await sleep(1000);
+  assert.ok(toasts().includes("Password changed"), toasts().join("|"));
+
+  const tok3 = w.sessionStorage.getItem("bcr_token");
+  assert.ok(tok3 && tok3 !== tok2, "fresh rotated token stored in sessionStorage");
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${tok2}` } })).status, 401, "prior token revoked");
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${tok3}` } })).status, 200, "rotated token works");
+
+  await nav("#/overview");
+  assert.equal(doc.querySelector("#main h1").textContent.trim(), "Overview", "session remains active after password change");
+  assert.equal(doc.querySelector("#main .notice.bad"), null);
+
+  w.localStorage.setItem("API_BASE", "http://malicious.invalid");
+  try {
+    await nav("#/projects");
+    assert.equal(doc.querySelector("#main h1").textContent.trim(), "Project registry", "unsafe cross-origin http API_BASE is ignored");
+  } finally {
+    w.localStorage.removeItem("API_BASE");
+  }
+});
+
 test("whole session: no script errors and no prohibited wording anywhere in the rendered interface", () => {
   assert.deepEqual(errors, []);
   assert.deepEqual(wording, []);

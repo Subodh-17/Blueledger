@@ -226,7 +226,19 @@ root.addEventListener("click", (e) => {
   if (a === "nav-open") { document.getElementById("sidebar").classList.add("open"); document.getElementById("scrim").classList.add("open"); el.setAttribute("aria-expanded", "true"); document.querySelector("#sidebar a")?.focus(); return; }
   if (a === "nav-close") return closeNav();
   if (a === "pop") { const p = document.getElementById(`pop-${el.dataset.pop}`), open = p.hidden; closePops(); p.hidden = !open; el.setAttribute("aria-expanded", String(open)); return; }
-  if (a === "logout") { e.preventDefault(); setToken(null); state.user = null; state.config = null; root.innerHTML = ""; location.hash = "#/login"; route(); return; }
+  if (a === "logout") {
+    e.preventDefault();
+    const hasToken = !!getToken();
+    Promise.resolve(hasToken ? api.post("/auth/logout", {}).catch(() => {}) : null).finally(() => {
+      setToken(null);
+      state.user = null;
+      state.config = null;
+      root.innerHTML = "";
+      location.hash = "#/login";
+      route();
+    });
+    return;
+  }
   if (a === "copy") return copyText(el.dataset.value);
   Promise.resolve(acts[a]?.(el, e)).catch((err) => { if (!err?.handled) toast(err?.message || "Unexpected error", "error"); });
 });
