@@ -28,6 +28,10 @@ const svg = (title, line2) => Buffer.from(
 
 async function seed({ log = console.log } = {}) {
   if (cfg.isProd) throw new Error("Refusing to seed the reference dataset with NODE_ENV=production");
+  if (cfg.db.connectionString) throw new Error("Refusing to seed/truncate when DATABASE_URL/connectionString is configured");
+  if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes((cfg.db.host || "").toLowerCase())) {
+    throw new Error(`Refusing to seed/truncate a non-loopback database host (${cfg.db.host})`);
+  }
   const st = await chain.init();
   if (!st.ready) throw new Error(`Blockchain not available (${st.error}). Start the local node and deploy first.`);
   if (cfg.chain.mode !== "local") throw new Error("Seeding requires CHAIN_MODE=local (unlocked development accounts)");

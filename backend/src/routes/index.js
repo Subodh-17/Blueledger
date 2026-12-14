@@ -52,14 +52,18 @@ const failures = new Map(); // login throttle per client + account (per process)
 router.post("/auth/login", wrap(async (req, res) => {
   const { email, password: pw } = req.body || {};
   if (typeof email !== "string" || typeof pw !== "string") throw new HttpError(400, "Email and password are required");
-  const key = `${req.ip}|${email.toLowerCase()}`;
-  const f = failures.get(key);
-  if (f && f.n >= 10 && Date.now() - f.t < 15 * 60000) throw new HttpError(429, "Too many failed sign-in attempts. Try again later.");
+  const key = `${req.ip}|${email.toLowerCase()}`, now = Date.now(), f = failures.get(key);
+  const active = f && now - f.t < 15 * 60000;
+  if (active && f.n >= 10) throw new HttpError(429, "Too many failed sign-in attempts. Try again later.");
   const { rows } = await db.query(`SELECT u.*, o.name AS organization_name FROM users u LEFT JOIN organizations o ON o.id=u.organization_id WHERE lower(u.email)=lower($1)`, [email]);
   const u = rows[0];
   // compare against a dummy hash when the account does not exist so timing does not reveal valid emails
   const ok = await bcrypt.compare(pw, u?.password_hash || DUMMY_HASH);
-  if (!u || !u.is_active || !ok) { failures.set(key, { n: (f?.n || 0) + 1, t: Date.now() }); throw new HttpError(401, "Invalid email or password"); }
+  if (!u || !u.is_active || !ok) {
+    failures.set(key, { n: (active ? f.n : 0) + 1, t: now });
+    if (failures.size > 5000) for (const [k, v] of failures) if (now - v.t >= 15 * 60000) failures.delete(k);
+    throw new HttpError(401, "Invalid email or password");
+  }
   failures.delete(key);
   res.json({ token: sign(u), user: userOut(u) });
 }));

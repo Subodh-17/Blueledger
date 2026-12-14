@@ -54,13 +54,14 @@ const METRICS = `
       COALESCE(SUM(k.issued), 0)::float8 AS issued_tonnes,
       COALESCE(SUM(k.transferred), 0)::float8 AS transferred_tonnes,
       COALESCE(SUM(k.retired), 0)::float8 AS retired_tonnes,
-      (COALESCE(SUM(k.issued), 0) - COALESCE(SUM(k.retired), 0))::float8 AS outstanding_tonnes`;
+      COALESCE(SUM(k.cancelled), 0)::float8 AS cancelled_tonnes,
+      (COALESCE(SUM(k.issued), 0) - COALESCE(SUM(k.retired), 0) - COALESCE(SUM(k.cancelled), 0))::float8 AS outstanding_tonnes`;
 const FROM = `
     FROM projects p
     LEFT JOIN monitoring_records r ON r.project_id = p.id AND r.status <> 'DRAFT'
     LEFT JOIN carbon_calculations c ON c.record_id = r.id AND c.is_current
     LEFT JOIN LATERAL (
-      SELECT SUM(k0.amount_tonnes) AS issued, SUM(k0.retired_tonnes) AS retired,
+      SELECT SUM(k0.amount_tonnes) AS issued, SUM(k0.retired_tonnes) AS retired, SUM(COALESCE(k0.cancelled_tonnes, 0)) AS cancelled,
              (SELECT SUM(ev.amount) FROM credit_events ev JOIN carbon_credits k1 ON k1.id = ev.credit_id WHERE k1.record_id = r.id AND ev.event_type = 'TRANSFERRED') AS transferred
       FROM carbon_credits k0 WHERE k0.record_id = r.id) k ON TRUE`;
 

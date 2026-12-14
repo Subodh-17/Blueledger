@@ -23,6 +23,7 @@ function validator() {
     num(obj, k, { min = -Infinity, max = Infinity, optional = false, int = false } = {}) {
       let v = obj[k];
       if (v === undefined || v === null || v === "") { if (!optional) add(k, "required"); return undefined; }
+      if (typeof v === "boolean" || typeof v === "object") { add(k, "must be a number"); return undefined; }
       v = Number(v);
       if (!Number.isFinite(v)) { add(k, "must be a number"); return undefined; }
       if (int && !Number.isInteger(v)) add(k, "must be an integer");
@@ -32,9 +33,11 @@ function validator() {
     date(obj, k, { optional = false, allowFuture = false } = {}) {
       const v = obj[k];
       if (v === undefined || v === null || v === "") { if (!optional) add(k, "required"); return undefined; }
-      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v) || Number.isNaN(Date.parse(v))) { add(k, "must be a date (YYYY-MM-DD)"); return undefined; }
-      if (!allowFuture && Date.parse(v) > Date.now() + 86400000) add(k, "cannot be in the future");
-      return v.slice(0, 10);
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v)) { add(k, "must be a date (YYYY-MM-DD)"); return undefined; }
+      const iso = v.slice(0, 10), parsed = Date.parse(iso);
+      if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== iso) { add(k, "must be a valid calendar date (YYYY-MM-DD)"); return undefined; }
+      if (!allowFuture && parsed > Date.now() + 86400000) add(k, "cannot be in the future");
+      return iso;
     },
     done() { if (Object.keys(errors).length) throw new HttpError(400, "Validation failed", errors); },
   };

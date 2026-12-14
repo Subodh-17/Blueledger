@@ -408,6 +408,34 @@ test("credit batch: upholding keeps the hold and says nothing on the blockchain 
   assert.deepEqual(a11y(), []);
 });
 
+test("credit batch: a holder transfers through the form; the request carries an idempotency key and a retry after a timeout reuses it", async () => {
+  await login("field.trust@field.example"); unstub(); await nav("#/credits/1");
+  const f = () => doc.querySelector("form[data-form=move]");
+  assert.ok(f(), "the holder is offered the transfer form");
+  const me = (await db.query("SELECT organization_id FROM users WHERE email='field.trust@field.example'")).rows[0].organization_id;
+  const transfers = async () => (await db.query("SELECT COUNT(*)::int n FROM credit_events WHERE credit_id=1 AND event_type='TRANSFERRED'")).rows[0].n;
+  const before = await transfers(), sent = [], real = realFetch();
+  let timeoutOnce = true;
+  w.fetch = (u, o) => {
+    if (/\/api\/credits\/1\/transfer$/.test(String(u))) {
+      sent.push(o?.headers?.["idempotency-key"]);
+      if (timeoutOnce) { timeoutOnce = false; return Promise.resolve(json(503, { error: "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." })); }
+    }
+    return real(u, o);
+  };
+  const submit = async () => {
+    f().elements.amount.value = "1";
+    f().elements.toOrgId.value = [...f().elements.toOrgId.options].find((o) => Number(o.value) !== me).value;
+    f().requestSubmit(f().querySelector("button[value=transfer]")); await sleep(300); dlgBtn("ok").click(); await sleep(2500);
+  };
+  try { await submit(); await submit(); } finally { unstub(); }
+  assert.equal(sent.length, 2, "two attempts reached the API");
+  assert.match(sent[0] || "", /^[A-Za-z0-9_-]{8,100}$/, "the transfer request carries an Idempotency-Key");
+  assert.equal(sent[1], sent[0], "retrying the same request after a timeout reuses its key, so it cannot transfer twice");
+  assert.ok(toasts().some((t) => t.startsWith("Transfer confirmed")), toasts().join("|"));
+  assert.equal(await transfers(), before + 1, "exactly one transfer was recorded");
+});
+
 
 test("navigation: a slow page that finishes after the user moved on does not overwrite the current page or its handlers", async () => {
   await login("admin@nccr.example"); unstub(); await nav("#/overview");

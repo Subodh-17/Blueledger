@@ -1,15 +1,21 @@
 // database/migrate.js
 // Applies every SQL file in database/migrations in filename order, once each.
 // Usage: node database/migrate.js            (uses backend/.env or process env)
-//        node database/migrate.js --reset    (DROP SCHEMA public CASCADE first; refuses in production)
+//        node database/migrate.js --reset    (DROP SCHEMA public CASCADE first; only for a verified isolated
+//                                             test database — see database/test-db-guard.js)
 const path = require("path");
 const fs = require("fs");
+const guard = require("./test-db-guard");
 const BACKEND = path.join(__dirname, "..", "backend");
 const req = (m) => require(require.resolve(m, { paths: [BACKEND] }));
-req("dotenv").config({ path: path.join(BACKEND, ".env") });
+// A reset never reads backend/.env: its target must come from explicit test settings only.
+const isResetCli = require.main === module && process.argv.includes("--reset");
+if (!isResetCli && process.env.BCMRV_TEST_ISOLATION !== "1") req("dotenv").config({ path: path.join(BACKEND, ".env") });
 const { Pool } = req("pg");
 
 async function migrate({ reset = false, pool: given } = {}) {
+  // Static safety checks run before any connection is opened (throws UnsafeTestDatabaseError).
+  if (reset) guard.assertTestDbConfig(process.env);
   const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DATABASE_URL;
   if (process.env.NODE_ENV === "production" && !connectionString && !process.env.DB_HOST) {
     throw new Error("DATABASE_URL is not set in production. Please configure your PostgreSQL connection string (e.g. Supabase URI) in the service environment variables.");
@@ -34,6 +40,9 @@ async function migrate({ reset = false, pool: given } = {}) {
   try {
     if (reset) {
       if (process.env.NODE_ENV === "production") throw new Error("Refusing to reset a production database");
+      // Live identity check against the server we are actually connected to, immediately before the DROP.
+      const id = await guard.verifyLiveTestDb(pool, process.env.DB_NAME);
+      console.log(`[migrate] Verified disposable test database ${id.database} (PostgreSQL ${id.serverVersion}); resetting schema`);
       await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     }
     await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" tests="3" failures="3" errors="0" skipped="0" time="1.096" timestamp="2026-12-05T10:51:08" hostname="localhost">
+  <properties>
+    <property name="device" value="Medium_Phone_API_36.1(AVD) - 16" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="submit409_anotherUsersRecordOrMissingIdentityFields_neverMarksSynced" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.489">
+    <failure>expected: SYNC_FAILED
+but was : SYNCED
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest$submit409_anotherUsersRecordOrMissingIdentityFields_neverMarksSynced$1.invokeSuspend(SyncWorkflowInstrumentedTest.kt:573)
+at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:108)
+at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:280)
+at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:85)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:59)
+at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:38)
+at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest.submit409_anotherUsersRecordOrMissingIdentityFields_neverMarksSynced(SyncWorkflowInstrumentedTest.kt:554)
+</failure>
+  </testcase>
+  <testcase name="create409_listMatchWithoutSubmitter_isNotAdopted" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.065">
+    <failure>expected: null
+but was : 121
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest$create409_listMatchWithoutSubmitter_isNotAdopted$1.invokeSuspend(SyncWorkflowInstrumentedTest.kt:585)
+at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:108)
+at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:280)
+at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:85)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:59)
+at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:38)
+at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest.create409_listMatchWithoutSubmitter_isNotAdopted(SyncWorkflowInstrumentedTest.kt:578)
+</failure>
+  </testcase>
+  <testcase name="retryFailed_keepsIntegrityRejectionsButRequeuesRetryableOnes" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.173">
+    <failure>expected: REJECTED
+but was : PENDING_UPLOAD
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest$retryFailed_keepsIntegrityRejectionsButRequeuesRetryableOnes$1.invokeSuspend(SyncWorkflowInstrumentedTest.kt:614)
+at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:108)
+at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:280)
+at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:85)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:59)
+at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:38)
+at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+at org.bluecarbon.mrv.SyncWorkflowInstrumentedTest.retryFailed_keepsIntegrityRejectionsButRequeuesRetryableOnes(SyncWorkflowInstrumentedTest.kt:593)
+</failure>
+  </testcase>
+</testsuite>

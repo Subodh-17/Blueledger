@@ -1,0 +1,4 @@
+frontend exit=0 1s
+contracts exit=0 4s
+backend exit=0 280s
+bench exit=0 24s

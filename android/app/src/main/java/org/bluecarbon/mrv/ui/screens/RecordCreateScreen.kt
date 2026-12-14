@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +18,7 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordCreateScreen(
+    ownerUserId: String,
     projectId: String,
     projectCode: String,
     recordRepo: RecordRepository,
@@ -28,6 +29,11 @@ fun RecordCreateScreen(
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     }
 
+    val activityTypes = remember {
+        listOf("MONITORING_SURVEY", "PLANTING", "TRANSPLANTING", "MAINTENANCE", "HYDROLOGY_RESTORATION")
+    }
+    var activityType by remember { mutableStateOf("MONITORING_SURVEY") }
+    var activityMenuExpanded by remember { mutableStateOf(false) }
     var activityDate by remember { mutableStateOf(today) }
     var areaHaText by remember { mutableStateOf("10.0") }
     var ecosystemType by remember { mutableStateOf("MANGROVE") }
@@ -43,7 +49,7 @@ fun RecordCreateScreen(
                 title = { Text("New Plot Survey ($projectCode)") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -57,6 +63,34 @@ fun RecordCreateScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            ExposedDropdownMenuBox(
+                expanded = activityMenuExpanded,
+                onExpandedChange = { activityMenuExpanded = !activityMenuExpanded }
+            ) {
+                OutlinedTextField(
+                    value = activityType,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Activity Type") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = activityMenuExpanded) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = activityMenuExpanded,
+                    onDismissRequest = { activityMenuExpanded = false }
+                ) {
+                    activityTypes.forEach { type ->
+                        DropdownMenuItem(
+                            text = { Text(type) },
+                            onClick = {
+                                activityType = type
+                                activityMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = activityDate,
                 onValueChange = { activityDate = it },
@@ -124,23 +158,29 @@ fun RecordCreateScreen(
 
                     errorMessage = null
                     scope.launch {
-                        val measurements = mutableMapOf<String, Any>(
-                            "canopy_cover_pct" to canopy
-                        )
-                        if (seedlings != null) measurements["seedlings_planted"] = seedlings
+                        try {
+                            val measurements = mutableMapOf<String, Any>(
+                                "canopy_cover_pct" to canopy
+                            )
+                            if (seedlings != null) measurements["seedlings_planted"] = seedlings
 
-                        val draft = recordRepo.createDraft(
-                            projectId = projectId,
-                            projectCode = projectCode,
-                            activityDate = activityDate.trim(),
-                            areaHa = area,
-                            ecosystemType = ecosystemType.trim().uppercase(),
-                            methodologyVersion = "IPCC-WS2013-T1-v1",
-                            measurements = measurements,
-                            notes = notes.trim().ifBlank { null }
-                        )
+                            val draft = recordRepo.createDraft(
+                                projectId = projectId,
+                                projectCode = projectCode,
+                                activityType = activityType,
+                                activityDate = activityDate.trim(),
+                                areaHa = area,
+                                ecosystemType = ecosystemType.trim().uppercase(),
+                                methodologyVersion = "IPCC-WS2013-T1-v1",
+                                measurements = measurements,
+                                notes = notes.trim().ifBlank { null },
+                                ownerUserId = ownerUserId
+                            )
 
-                        onAttachEvidence(draft.localId)
+                            onAttachEvidence(draft.localId)
+                        } catch (e: Exception) {
+                            errorMessage = e.message ?: "Unable to create record"
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()

@@ -37,15 +37,16 @@ function validate(buffer, originalName, { allowSvg = false, allowGeo = false } =
   return { sha256: sha256Hex(buffer), ext, mime: MIME_BY_EXT[ext], size: buffer.length };
 }
 
-/** Write the file (encrypted when encryption is enabled). Content-addressed by the plaintext SHA-256. */
+/** Write the file (encrypted when encryption is enabled). Unencrypted files are content-addressed by plaintext SHA-256; encrypted envelopes use their ciphertext SHA-256 so each random DEK/IV has a distinct object. */
 function store(buffer, info) {
   const enc = crypto.enabled();
   const body = enc ? crypto.encrypt(buffer, info.sha256) : null;
   const bytes = enc ? body.stored : buffer;
-  const file = `${info.sha256}${enc ? ".enc" : info.ext}`;
+  const storedSha256 = sha256Hex(bytes);
+  const file = enc ? `${storedSha256}.enc` : `${info.sha256}${info.ext}`;
   const full = path.join(cfg.uploadDir, file);
   if (!fs.existsSync(full)) fs.writeFileSync(full, bytes, { mode: 0o640 });
-  return { file, storedSha256: sha256Hex(bytes), storedSize: bytes.length, encrypted: enc, keyId: body?.keyId || null, wrappedKey: body?.wrappedKey || null, bytes };
+  return { file, storedSha256, storedSize: bytes.length, encrypted: enc, keyId: body?.keyId || null, wrappedKey: body?.wrappedKey || null, bytes };
 }
 
 /** Convenience used by the seeder and tests: validate + store. */
@@ -79,6 +80,7 @@ async function inspect(buffer, mime) {
       for (let i = 2; i + 9 < buffer.length;) {
         if (buffer[i] !== 0xff) break;
         const marker = buffer[i + 1], len = buffer.readUInt16BE(i + 2);
+        if (len < 2) break;
         if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb)) { meta.height = buffer.readUInt16BE(i + 5); meta.width = buffer.readUInt16BE(i + 7); break; }
         i += 2 + len;
       }

@@ -42,6 +42,11 @@ class ChainService {
   async init() {
     this.lastTry = Date.now();
     try {
+      if (!cfg.deploymentFile) {
+        throw new Error(appCfg.isProd
+          ? "No blockchain deployment file configured (DEPLOYMENT_FILE is not set). Blockchain operations are safely queued in durable outbox."
+          : "Deployment file not configured. Deploy the contract or set DEPLOYMENT_FILE.");
+      }
       if (!fs.existsSync(cfg.deploymentFile)) throw new Error(`Deployment file not found (${cfg.deploymentFile}). Deploy the contract first.`);
       let dep;
       try { dep = JSON.parse(fs.readFileSync(cfg.deploymentFile, "utf8")); } catch { throw new Error("Deployment file is not valid JSON"); }

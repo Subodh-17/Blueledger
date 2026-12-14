@@ -108,6 +108,15 @@ test("key rotation re-wraps data keys without rewriting files; a missing key fai
   const keep = cfg.encryption.current; cfg.encryption.current = cryptoSvc.generateKey("k9");
   assert.equal((await fetch(`${env.base}/api/evidence/${S.encId}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } })).status, 503, "without the right key the file is not served");
   cfg.encryption.current = keep;
+  // Re-uploading the exact same bytes to another project under encryption must store a separate ciphertext and decrypt cleanly for both projects
+  const p2 = (await env.as("admin").post("/api/projects", projectBody(env.orgs.b, { name: "Second encrypted project" }))).body.project;
+  const dupAcross = await env.as("fieldB").upload({ projectId: p2.id, kind: "FIELD_PHOTO", captureDate: "2026-06-01" }, S.plain, "same-photo.png");
+  assert.equal(dupAcross.status, 201, JSON.stringify(dupAcross.body));
+  const row1 = (await db.query("SELECT storage_uri FROM evidence WHERE id=$1", [S.encId])).rows[0];
+  const row2 = (await db.query("SELECT storage_uri FROM evidence WHERE id=$1", [dupAcross.body.evidence.id])).rows[0];
+  assert.notEqual(row1.storage_uri, row2.storage_uri, "distinct encryption envelopes use distinct ciphertext files");
+  const dl2 = await fetch(`${env.base}/api/evidence/${dupAcross.body.evidence.id}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldB}` } });
+  assert.equal(dl2.status, 200); assert.ok(Buffer.from(await dl2.arrayBuffer()).equals(S.plain), "second project file decrypts cleanly");
   cfg.encryption.mode = "off"; cfg.encryption.current = undefined;
   const plainUpload = await up(png());
   assert.equal((await db.query("SELECT encrypted FROM evidence WHERE id=$1", [plainUpload.body.evidence.id])).rows[0].encrypted, false);

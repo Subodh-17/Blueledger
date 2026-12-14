@@ -26,7 +26,7 @@ const log = require("./utils/log");
     }
   }
 
-  await settings.load().catch((e) => log.warn("settings not loaded", { error: e.message }));
+  await settings.load().catch((e) => log.warn("settings not loaded (using in-memory defaults)", { error: e.message }));
   const st = await chain.init();
   const server = app.listen(cfg.port, "0.0.0.0", () => {
     console.log(`\nBlue Carbon Registry listening on http://0.0.0.0:${cfg.port}`);

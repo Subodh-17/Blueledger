@@ -37,7 +37,7 @@ module.exports = {
     // "local": use the unlocked accounts of a local Hardhat/Anvil node (development only)
     // "keys":  use CHAIN_*_PRIVATE_KEY service keys from the environment
     mode: env.CHAIN_MODE || "local",
-    deploymentFile: env.DEPLOYMENT_FILE || path.join(__dirname, "..", "..", "blockchain", "deployments", "localhost.json"),
+    deploymentFile: env.DEPLOYMENT_FILE || (isProd ? null : path.join(__dirname, "..", "..", "blockchain", "deployments", "localhost.json")),
     contractAddress: env.CONTRACT_ADDRESS || null,
     expectedChainId: env.EXPECTED_CHAIN_ID ? Number(env.EXPECTED_CHAIN_ID) : null,   // REQUIRED in production
     allowLocalChain: env.ALLOW_LOCAL_CHAIN === "1",

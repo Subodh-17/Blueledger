@@ -164,7 +164,7 @@ async function cancelCredits(actor, creditId, body) {
   if (actor.role !== C.ROLES.ADMIN) throw new HttpError(403, "Only NCCR admin can cancel credits");
   const v = validator();
   const orgId = v.num(body, "holderOrgId", { int: true, min: 1 });
-  const amount = v.num(body, "amount", { min: 1 });
+  const amount = v.num(body, "amount", { int: true, min: 1 });
   const reason = v.str(body, "reason", { min: 5, max: 2000 });
   const disputeId = body.disputeId ? v.num(body, "disputeId", { int: true, min: 1 }) : null;
   v.done();
@@ -174,17 +174,19 @@ async function cancelCredits(actor, creditId, body) {
   const ver = (await db.query("SELECT verifier_id FROM verification_records WHERE record_id=$1 AND decision='VERIFIED' ORDER BY id DESC LIMIT 1", [credit.record_id])).rows[0];
   if (ver && ver.verifier_id === actor.id) throw new HttpError(403, "The verifier of a record cannot cancel its credits (separation of duties)");
 
-  const bal = (await db.query("SELECT balance::float AS b FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [creditId, orgId])).rows[0];
-  if (!bal || bal.b < amount) throw new HttpError(409, "Insufficient batch balance for this organization");
-
   const key = `cancel:${creditId}:${disputeId || 'admin'}:${body.idempotencyKey || crypto.randomUUID()}`;
   const ref = require("ethers").id(key);
   const caseHash = crypto.createHash("sha256").update(`cancel:${creditId}:${disputeId || 'admin'}:${reason}`).digest("hex");
   const caseHash32 = "0x" + caseHash;
+  const reserve = async (client, opId) => {
+    const a = await availableBalance(client, creditId, orgId);
+    if (a.available < amount) throw new HttpError(409, `Insufficient available balance for this organization (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`);
+    await client.query(`INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', amount=$4, updated_at=NOW()`, [opId, creditId, orgId, amount]);
+  };
 
   const out = await ops.run("CREDIT_CANCEL", key,
     { creditId, holderOrgId: orgId, amount, caseHash: caseHash32, ref, adminId: actor.id, reason, disputeId },
-    { actor, projectId: credit.project_id, recordId: rec.id, opRef: ref });
+    { actor, projectId: credit.project_id, recordId: rec.id, reserve, opRef: ref });
 
   return { creditId, cancelledAmount: amount, ref, tx: out.tx };
 }

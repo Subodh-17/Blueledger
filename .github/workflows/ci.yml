@@ -69,14 +69,16 @@ jobs:
 
       - name: Execute Full Backend Test Suite
         env:
-          NODE_ENV: test
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_NAME: blue_carbon_mrv_test
-          DB_USER: postgres
-          DB_PASSWORD: testpassword123
+          # The runner reads only TEST_DB_* for its (wiped) database; see backend/tests/test-db.env.example
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: 5432
+          TEST_DB_NAME: blue_carbon_mrv_test
+          TEST_DB_USER: postgres
+          TEST_DB_PASSWORD: testpassword123
+          TEST_DB_ALLOW_RESET: blue_carbon_mrv_test
           JWT_SECRET: ci-test-secret-never-use-in-production-12345
         run: |
+          node database/mark-test-db.js
           npm --prefix backend test
 
   frontend:

@@ -101,8 +101,12 @@ test("admin user management and role guards", async () => {
   assert.equal((await a.patch(`/api/users/${env.users.admin}`, { isActive: false })).status, 400, "cannot lock yourself out");
 });
 
-test("malformed JSON and unknown routes", async () => {
+test("malformed JSON, calendar-date rollover, boolean coercion and unknown routes", async () => {
   assert.equal((await env.anon.get("/api/nothing")).status, 404);
   const res = await fetch(`${env.base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
   assert.equal(res.status, 400);
+  const badDate = await env.as("fieldA").post("/api/records", recordBody(P.id, { activityDate: "2026-02-31" }));
+  assert.equal(badDate.status, 400, "invalid calendar date returns 400 rather than 500");
+  const badNum = await env.as("fieldA").post("/api/records", recordBody(true));
+  assert.equal(badNum.status, 400, "boolean coercion into numeric id is rejected");
 });

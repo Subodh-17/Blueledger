@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" tests="14" failures="0" errors="0" skipped="0" time="2.479" timestamp="2026-12-05T10:43:15" hostname="localhost">
+  <properties>
+    <property name="device" value="Medium_Phone_API_36.1(AVD) - 16" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="orientationRotate180_keepsLandscapeAndTurnsUpsideDown" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.253" />
+  <testcase name="fallbackPath_orientationTranspose" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.155" />
+  <testcase name="orientationRotate270_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.159" />
+  <testcase name="fallbackPath_orientationNormal" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.133" />
+  <testcase name="orientationTranspose_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.185" />
+  <testcase name="orientationRotate90_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.157" />
+  <testcase name="fallbackPath_orientationRotate90" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.155" />
+  <testcase name="orientationTransverse_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.16" />
+  <testcase name="fallbackPath_orientationRotate180" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.159" />
+  <testcase name="fallbackPath_orientationRotate270" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.157" />
+  <testcase name="fallbackPath_orientationTransverse" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.182" />
+  <testcase name="orientationNormal_keepsLandscapeAndQuadrants" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.132" />
+  <testcase name="jpegWithVendorTrailerAfterEoi_isStillAccepted" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.081" />
+  <testcase name="truncatedJpeg_isRejectedAndLeavesNoOutput" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.004" />
+</testsuite>

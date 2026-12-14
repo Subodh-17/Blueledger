@@ -149,11 +149,20 @@ async function review(actor, id, body) {
   });
 }
 
+function readStoredOrThrow(e) {
+  try { return storage.readStored(e); }
+  catch (err) {
+    if (err.code === "INTEGRITY") throw new HttpError(409, "The stored file no longer matches its recorded content hash");
+    if (err.code === "KEY_UNAVAILABLE") throw new HttpError(503, "The encryption key for this file is unavailable");
+    throw err;
+  }
+}
+
 /** Re-read facts from the stored file (for example after an inspection failure at upload time). */
 async function extractMetadata(actor, id) {
   const e = await C.one(db, "SELECT * FROM evidence WHERE id=$1", [id], "Evidence not found");
   if (!e.storage_uri || !storage.exists(e.storage_uri)) throw new HttpError(409, "No stored file is available for this evidence item");
-  const meta = await storage.inspect(storage.readStored(e), e.mime_type);
+  const meta = await storage.inspect(readStoredOrThrow(e), e.mime_type);
   await db.tx(async (c) => {
     await c.query("UPDATE evidence SET file_metadata=$1, metadata_extracted_at=NOW() WHERE id=$2", [meta, id]);
     await audit.record(c, { actor, action: "EVIDENCE_METADATA_EXTRACTED", entityType: "evidence", entityId: id, projectId: e.project_id, recordId: e.record_id, details: { code: e.code } });
@@ -165,7 +174,7 @@ async function extractMetadata(actor, id) {
 async function rescan(actor, id) {
   const e = await C.one(db, "SELECT * FROM evidence WHERE id=$1", [id], "Evidence not found");
   if (!e.storage_uri || !storage.exists(e.storage_uri)) throw new HttpError(409, "No stored file is available for this evidence item");
-  const r = await scanner.scan(storage.readStored(e));
+  const r = await scanner.scan(readStoredOrThrow(e));
   if (r.status === "INFECTED") {
     await db.tx(async (c) => { await c.query("UPDATE evidence SET verification_status='REJECTED', review_notes=$2, reviewed_at=NOW(), scan_status='SCAN_ERROR' WHERE id=$1", [id, `Rejected: malware signature ${r.signature}`]);
       await audit.record(c, { actor, action: "EVIDENCE_MALWARE_DETECTED", entityType: "evidence", entityId: id, projectId: e.project_id, recordId: e.record_id, previousStatus: e.verification_status, newStatus: "REJECTED", details: { code: e.code, signature: r.signature } }); });

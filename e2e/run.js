@@ -28,7 +28,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bcmrv-e2e-"));
 const env = {
   ...process.env, NODE_ENV: "test", JWT_SECRET: "e2e-secret-not-for-production", BCRYPT_ROUNDS: "4", DB_NAME: DB, ETH_RPC_URL: RPC, CHAIN_MODE: "local",
   DEPLOYMENT_FILE: path.join(tmp, "deployment.json"), UPLOAD_DIR: path.join(tmp, "uploads"), IPFS_PROVIDER: "none", MALWARE_SCAN: "off", PORT: APP_PORT,
-  REFERENCE_PASSWORD: process.env.REFERENCE_PASSWORD || `E2e-${crypto.randomBytes(9).toString("base64url")}-1a`, // random per run; the seeded accounts only exist in the disposable database E2E_BASE: BASE, E2E_TMP: tmp,
+  REFERENCE_PASSWORD: process.env.REFERENCE_PASSWORD || `E2e-${crypto.randomBytes(9).toString("base64url")}-1a`, // random per run; the seeded accounts only exist in the disposable database
+  E2E_BASE: BASE, E2E_TMP: tmp,
 };
 const rpc = async (method) => (await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [] }) })).ok;
 const waitFor = async (fn, what) => { for (let i = 0; i < 80; i++) { try { if (await fn()) return; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 500)); } throw new Error(`${what} did not start`); };

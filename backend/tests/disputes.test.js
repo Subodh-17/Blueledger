@@ -174,3 +174,69 @@ test("upheld dispute can lead to on-chain cancellation of credits, reducing circ
   assert.equal(Number(cancRecord.amount), 1);
   assert.equal(cancRecord.dispute_id, S.d1.id);
 });
+
+test("cancellation enforces integer amounts, respects active reservations, stays idempotent on replay, and updates outstanding totals across reporting APIs", async () => {
+  // Fractional cancellation rejected
+  const frac = await admin().post(`/api/credits/${S.a.credit.id}/cancel`, {
+    holderOrgId: env.orgs.a, amount: 1.5, reason: "Fractional cancellation must fail",
+  });
+  assert.equal(frac.status, 400);
+
+  // Issue a fresh batch to test combined retirement + cancellation + reservation + reporting totals
+  const b = await issueCredit("2026-06-15");
+  const cid = b.credit.id;
+  const total = Number(b.credit.amount_tonnes);
+  assert.ok(total >= 3);
+
+  // Retire 1 unit first
+  assert.equal((await fieldA().post(`/api/credits/${cid}/retire`, { amount: 1, reason: "Partial retirement before cancellation" })).status, 201);
+
+  // Simulate an active pending reservation on all remaining (total - 1) units
+  const opIns = await db.query(
+    `INSERT INTO chain_operations (idempotency_key, op_type, project_id, record_id, actor_id, payload, status)
+     VALUES ($1, 'CREDIT_TRANSFER', $2, $3, $4, '{}', 'PENDING') RETURNING id`,
+    [`fake-res:${cid}`, b.credit.project_id, b.record.id, env.users.fieldA]
+  );
+  await db.query("INSERT INTO credit_reservations (op_id, credit_id, org_id, amount, status) VALUES ($1,$2,$3,$4,'ACTIVE')",
+    [opIns.rows[0].id, cid, env.orgs.a, total - 1]);
+  const blockedByRes = await admin().post(`/api/credits/${cid}/cancel`, {
+    holderOrgId: env.orgs.a, amount: 1, reason: "Should be blocked by active reservation",
+  });
+  assert.equal(blockedByRes.status, 409, "cannot cancel units reserved by pending operation");
+  await db.query("UPDATE credit_reservations SET status='RELEASED' WHERE op_id=$1", [opIns.rows[0].id]);
+  await db.query("UPDATE chain_operations SET status='FAILED' WHERE id=$1", [opIns.rows[0].id]);
+
+  // Cancel all remaining (total - 1) units with an explicit idempotency key
+  const cancelAll = await admin().post(`/api/credits/${cid}/cancel`, {
+    holderOrgId: env.orgs.a, amount: total - 1, reason: "Cancel remaining units after retirement", idempotencyKey: "cancel-idemp-key-1",
+  });
+  assert.equal(cancelAll.status, 201, JSON.stringify(cancelAll.body));
+
+  // Replay with the same idempotencyKey must NOT double-cancel or double-deduct
+  const replay = await admin().post(`/api/credits/${cid}/cancel`, {
+    holderOrgId: env.orgs.a, amount: total - 1, reason: "Cancel remaining units after retirement", idempotencyKey: "cancel-idemp-key-1",
+  });
+  assert.equal(replay.status, 201);
+
+  const row = (await db.query("SELECT status, retired_tonnes, cancelled_tonnes FROM carbon_credits WHERE id=$1", [cid])).rows[0];
+  assert.equal(Number(row.retired_tonnes), 1);
+  assert.equal(Number(row.cancelled_tonnes), total - 1);
+  assert.equal(row.status, "CANCELLED", "mixed retirement + cancellation summing to issued reaches terminal status");
+  assert.equal(Number((await db.query("SELECT balance FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [cid, env.orgs.a])).rows[0].balance), 0);
+
+  // Verify reporting, overview, public registry and admin stats all subtract cancelled_tonnes from outstanding
+  const rep = await admin().get(`/api/reports/registry?groupBy=project`);
+  const repRow = rep.body.rows.find((r) => r.issued_tonnes === total && r.retired_tonnes === 1);
+  assert.ok(repRow, "report row found");
+  assert.equal(repRow.cancelled_tonnes, total - 1);
+  assert.equal(repRow.outstanding_tonnes, 0, "reports subtract cancelled tonnes from outstanding");
+
+  const stats = (await admin().get("/api/admin/stats")).body.stats.credits;
+  assert.equal(stats.outstanding, stats.issued - stats.retired - stats.cancelled, "adminStats outstanding subtracts cancelled");
+
+  const pub = (await env.anon.get("/api/public/registry")).body.totals;
+  assert.equal(pub.outstanding, pub.issued - pub.retired - pub.cancelled, "publicRegistry outstanding subtracts cancelled");
+
+  const ov = (await admin().get("/api/overview")).body.counts.credits;
+  assert.equal(ov.outstanding, ov.issued - ov.retired - ov.cancelled, "overview outstanding subtracts cancelled");
+});

@@ -117,7 +117,7 @@ test("errors never leak stack traces; security headers present; database outage 
   assert.match(res.headers.get("content-security-policy"), /default-src 'self'/);
   assert.match(res.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.equal(res.headers.get("access-control-allow-origin"), null, "no CORS by default");
-  assert.ok(isDbDown({ code: "ECONNREFUSED" }) && isDbDown({ message: "Connection terminated unexpectedly" }) && !isDbDown({ code: "23505" }));
+  assert.ok(isDbDown({ code: "ECONNREFUSED" }) && isDbDown({ code: "ECONNUNREACH" }) && isDbDown({ code: "EHOSTUNREACH" }) && isDbDown({ message: "Connection terminated unexpectedly" }) && !isDbDown({ code: "23505" }));
 
   const realQuery = db.query;
   db.query = () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }));
@@ -127,11 +127,18 @@ test("errors never leak stack traces; security headers present; database outage 
     const body = await r.json();
     assert.match(body.error, /database is unavailable/i);
     assert.ok(!JSON.stringify(body).includes("ECONNREFUSED"), "internal details are not exposed");
-    const h = await fetch(`${env.base}/health`);
-    assert.equal(h.status, 503);
-    assert.equal((await h.json()).database, "unavailable");
+    // Liveness remains operational (HTTP 200) even when database connectivity fails
+    const liveness = await fetch(`${env.base}/health`);
+    assert.equal(liveness.status, 200, "liveness returns 200 while process is up");
+    assert.equal((await liveness.json()).status, "ok");
+
+    // Readiness truthfully reports HTTP 503 when the database is unavailable
+    const readiness = await fetch(`${env.base}/ready`);
+    assert.equal(readiness.status, 503, "readiness returns 503 when database is unavailable");
+    assert.equal((await readiness.json()).database, "unavailable");
   } finally { db.query = realQuery; }
-  assert.equal((await fetch(`${env.base}/health`)).status, 200, "recovers when the database returns");
+  assert.equal((await fetch(`${env.base}/health`)).status, 200, "liveness remains healthy");
+  assert.equal((await fetch(`${env.base}/ready`)).status, 200, "readiness recovers when the database returns");
 });
 
 test("injection attempts in search and sort parameters are inert", async () => {

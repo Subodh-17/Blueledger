@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" tests="8" failures="5" errors="0" skipped="0" time="1.763" timestamp="2026-12-05T10:41:12" hostname="localhost">
+  <properties>
+    <property name="device" value="Medium_Phone_API_36.1(AVD) - 16" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="orientationRotate180_keepsLandscapeAndTurnsUpsideDown" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.203" />
+  <testcase name="orientationRotate270_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.186">
+    <failure>orientation=8 result=1920x1440 file=1920x1440
+expected: (1440, 1920)
+but was : (1920, 1440)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.assertProcessed(ImageOrientationInstrumentedTest.kt:97)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.orientationRotate270_producesUnstretchedPortrait(ImageOrientationInstrumentedTest.kt:135)
+</failure>
+  </testcase>
+  <testcase name="orientationTranspose_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.213">
+    <failure>orientation=5 result=1920x1440 file=1920x1440
+expected: (1440, 1920)
+but was : (1920, 1440)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.assertProcessed(ImageOrientationInstrumentedTest.kt:97)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.orientationTranspose_producesUnstretchedPortrait(ImageOrientationInstrumentedTest.kt:139)
+</failure>
+  </testcase>
+  <testcase name="orientationRotate90_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.212">
+    <failure>orientation=6 result=1920x1440 file=1920x1440
+expected: (1440, 1920)
+but was : (1920, 1440)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.assertProcessed(ImageOrientationInstrumentedTest.kt:97)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.orientationRotate90_producesUnstretchedPortrait(ImageOrientationInstrumentedTest.kt:131)
+</failure>
+  </testcase>
+  <testcase name="orientationTransverse_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.209">
+    <failure>orientation=7 result=1920x1440 file=1920x1440
+expected: (1440, 1920)
+but was : (1920, 1440)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.assertProcessed(ImageOrientationInstrumentedTest.kt:97)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.orientationTransverse_producesUnstretchedPortrait(ImageOrientationInstrumentedTest.kt:143)
+</failure>
+  </testcase>
+  <testcase name="orientationNormal_keepsLandscapeAndQuadrants" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.13" />
+  <testcase name="jpegWithVendorTrailerAfterEoi_isStillAccepted" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.079" />
+  <testcase name="truncatedJpeg_isRejectedAndLeavesNoOutput" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.088">
+    <failure>java.lang.AssertionError: expected java.lang.IllegalArgumentException to be thrown, but nothing was thrown
+at org.junit.Assert.assertThrows(Assert.java:1028)
+at org.junit.Assert.assertThrows(Assert.java:981)
+at org.bluecarbon.mrv.ImageOrientationInstrumentedTest.truncatedJpeg_isRejectedAndLeavesNoOutput(ImageOrientationInstrumentedTest.kt:153)
+</failure>
+  </testcase>
+</testsuite>

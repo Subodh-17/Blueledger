@@ -1,6 +1,12 @@
 // backend/tests/run.js — end-to-end test runner.
-// Starts a local Hardhat node, deploys the contract, resets a dedicated test database and runs node:test.
-// Requires: PostgreSQL reachable with DB_PASSWORD set (database TEST_DB_NAME, default blue_carbon_mrv_test; it is RESET).
+// Starts a local Hardhat node, deploys the contract, RESETS a dedicated test database and runs node:test.
+//
+// Database settings come ONLY from TEST_DB_* variables (process env, then the optional, git-ignored
+// backend/.env.test). The normal backend/.env is never loaded for the database target, and every inherited
+// DB_* / DATABASE_URL-style variable is replaced. Before anything is wiped the target must pass
+// database/test-db-guard.js: loopback host, name ending in "_test", TEST_DB_ALLOW_RESET == TEST_DB_NAME,
+// and a live check that the server-side database carries the disposable-test marker
+// (set once with: node database/mark-test-db.js). See backend/tests/test-db.env.example.
 const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -8,25 +14,33 @@ const os = require("os");
 
 const ROOT = path.join(__dirname, "..", "..");
 const isWin = process.platform === "win32";
-
-// Auto-load backend/.env if DB_PASSWORD is not already set in process.env
-if (!process.env.DB_PASSWORD) {
-  const envPath = path.join(ROOT, "backend", ".env");
-  if (fs.existsSync(envPath)) {
-    try {
-      require(path.join(ROOT, "backend", "node_modules", "dotenv")).config({ path: envPath });
-    } catch { /* proceed with process.env */ }
-  }
-}
+const guard = require(path.join(ROOT, "database", "test-db-guard"));
 
 const PORT = process.env.TEST_CHAIN_PORT || "18545";
 const RPC = `http://127.0.0.1:${PORT}`;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bcmrv-test-"));
 const env = {
-  ...process.env, NODE_ENV: "test", JWT_SECRET: "test-secret-not-for-production", BCRYPT_ROUNDS: "4",
-  DB_NAME: process.env.TEST_DB_NAME || "blue_carbon_mrv_test", ETH_RPC_URL: RPC, CHAIN_MODE: "local",
-  DEPLOYMENT_FILE: path.join(tmp, "deployment.json"), UPLOAD_DIR: path.join(tmp, "uploads"), IPFS_PROVIDER: "none",
+  ...guard.buildTestEnv(process.env), JWT_SECRET: "test-secret-not-for-production", BCRYPT_ROUNDS: "4",
+  ETH_RPC_URL: RPC, CHAIN_MODE: "local", IPFS_PROVIDER: "none",
 };
+
+// Static + live verification of the database target. Exits before Hardhat, migrations or tests run.
+async function preflight() {
+  const r = guard.checkTestDbConfig(env);
+  if (!env.DB_PASSWORD) r.problems.push("TEST_DB_PASSWORD is not set");
+  if (r.problems.length) throw new guard.UnsafeTestDatabaseError(r.problems);
+  const { Client } = require(path.join(ROOT, "backend", "node_modules", "pg"));
+  const client = new Client(guard.pgConfig(env));
+  try {
+    await client.connect();
+  } catch (e) {
+    throw new guard.UnsafeTestDatabaseError([`could not connect to ${r.target.host}:${r.target.port}/${r.target.database} to verify it (${e.code || e.message})`]);
+  }
+  try {
+    const id = await guard.verifyLiveTestDb(client, r.target.database);
+    console.log(`[test-db] Verified isolated test database: ${r.target.host}:${r.target.port}/${id.database} ` +
+      `(PostgreSQL ${id.serverVersion}, marker ok, connection-string vars cleared, backend/.env not used for DB)`);
+  } finally { await client.end().catch(() => {}); }
+}
 
 async function waitRpc() {
   for (let i = 0; i < 60; i++) {
@@ -40,7 +54,9 @@ async function waitRpc() {
 }
 
 (async () => {
-  if (!env.DB_PASSWORD) { console.error("Set DB_PASSWORD (and optionally DB_HOST/DB_USER) to run the tests."); process.exit(2); }
+  try { await preflight(); } catch (e) { console.error(e.message); process.exit(3); }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bcmrv-test-"));
+  Object.assign(env, { DEPLOYMENT_FILE: path.join(tmp, "deployment.json"), UPLOAD_DIR: path.join(tmp, "uploads") });
   const argsOnly = process.argv.slice(2);
   const node = spawn("npx", ["hardhat", "node", "--port", PORT], { cwd: path.join(ROOT, "blockchain"), env, stdio: "ignore", shell: isWin });
   let code = 1;

@@ -92,7 +92,12 @@ async function batch(ctx, id) {
       body: html`<p>${kind === "transfer" ? `Ownership of ${amount} credit(s) in batch ${c.batch_code} moves to ${to?.name}.` : `${amount} credit(s) in batch ${c.batch_code} will be retired. Retirement is permanent and cannot be reversed.`}</p><p class="small muted">The action is signed and recorded on the blockchain network. If the network is unavailable nothing is changed and you can retry.</p>` });
     if (!ok.ok) return;
     const body = kind === "transfer" ? { amount, toOrgId: Number(f.elements.toOrgId.value), fromOrgId: f.elements.fromOrgId ? holder : undefined } : { amount, reason: f.elements.reason.value, fromOrgId: f.elements.fromOrgId ? holder : undefined };
-    const out = await ctx.run(e.submitter, () => ctx.api.post(`/credits/${id}/${kind}`, body));
+    // One key per distinct request, kept until it succeeds: a retry after a timeout or reload replays it instead of moving credits twice.
+    const slot = `bcr_idem:${id}:${kind}:${JSON.stringify(body)}`;
+    const key = sessionStorage.getItem(slot) || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    sessionStorage.setItem(slot, key);
+    const out = await ctx.run(e.submitter, () => ctx.api.post(`/credits/${id}/${kind}`, body, { "idempotency-key": key }));
+    sessionStorage.removeItem(slot);
     ctx.toast(`${kind === "transfer" ? "Transfer" : "Retirement"} confirmed${out.tx?.blockNumber != null ? ` in block ${out.tx.blockNumber}` : ""}`); ctx.refresh();
   });
   return {

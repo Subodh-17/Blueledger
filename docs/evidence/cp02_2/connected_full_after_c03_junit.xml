@@ -1,0 +1,66 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="org.bluecarbon.mrv.AuthKeystoreInstrumentedTest" tests="58" failures="0" errors="0" skipped="0" time="18.182" timestamp="2026-12-05T11:12:44" hostname="localhost">
+  <properties>
+    <property name="device" value="Medium_Phone_API_36.1(AVD) - 16" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="realAndroidKeystore_encryptsTokenOnDisk_purgesLegacyFallback_andClearsOnLogout" classname="org.bluecarbon.mrv.AuthKeystoreInstrumentedTest" time="0.284" />
+  <testcase name="corruptedCiphertext_atOpenOrReadTime_andKeystoreUnavailable_failClosedWithoutPlaintextFallback" classname="org.bluecarbon.mrv.AuthKeystoreInstrumentedTest" time="0.051" />
+  <testcase name="processCapturedJpeg_handlesLarge12MpWithExifRotationAndSizeLimit" classname="org.bluecarbon.mrv.CameraAndEvidenceInstrumentedTest" time="1.333" />
+  <testcase name="realCameraXCapture_producesExifJpeg_retakeDeletes_confirmDeduplicates_andFailurePreservesExisting" classname="org.bluecarbon.mrv.CameraAndEvidenceInstrumentedTest" time="3.724" />
+  <testcase name="evidenceRepository_rejectsOversizeInvalidGpsAndZeroAccuracy" classname="org.bluecarbon.mrv.CameraAndEvidenceInstrumentedTest" time="0.442" />
+  <testcase name="missingPermissions_rendersRemediationAndSettingsButtonWithoutCrashOrSync" classname="org.bluecarbon.mrv.CameraPermissionDeniedInstrumentedTest" time="0.665" />
+  <testcase name="orientationRotate180_keepsLandscapeAndTurnsUpsideDown" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.148" />
+  <testcase name="fallbackPath_orientationTranspose" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.176" />
+  <testcase name="orientationRotate270_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.148" />
+  <testcase name="fallbackPath_orientationNormal" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.144" />
+  <testcase name="orientationTranspose_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.148" />
+  <testcase name="orientationRotate90_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.151" />
+  <testcase name="fallbackPath_orientationRotate90" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.176" />
+  <testcase name="orientationTransverse_producesUnstretchedPortrait" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.143" />
+  <testcase name="fallbackPath_orientationRotate180" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.137" />
+  <testcase name="fallbackPath_orientationRotate270" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.177" />
+  <testcase name="fallbackPath_orientationTransverse" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.166" />
+  <testcase name="orientationNormal_keepsLandscapeAndQuadrants" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.135" />
+  <testcase name="jpegWithVendorTrailerAfterEoi_isStillAccepted" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.071" />
+  <testcase name="truncatedJpeg_isRejectedAndLeavesNoOutput" classname="org.bluecarbon.mrv.ImageOrientationInstrumentedTest" time="0.011" />
+  <testcase name="counts_includeOnlyUnsyncedOwnerlessRowsAndPhotos" classname="org.bluecarbon.mrv.LegacyRecoveryNoticeInstrumentedTest" time="0.927" />
+  <testcase name="syncQueue_showsRecoveryNoticeWithCountsButNotLegacyContent" classname="org.bluecarbon.mrv.LegacyRecoveryNoticeInstrumentedTest" time="0.798" />
+  <testcase name="projectList_showsNoticeAndOpensSyncQueue" classname="org.bluecarbon.mrv.LegacyRecoveryNoticeInstrumentedTest" time="0.628" />
+  <testcase name="syncQueue_withoutLegacyData_showsNoNotice" classname="org.bluecarbon.mrv.LegacyRecoveryNoticeInstrumentedTest" time="0.728" />
+  <testcase name="refreshProjects_fromServer_keepsUnsyncedRecordsAndEvidence" classname="org.bluecarbon.mrv.LocalDataPreservationInstrumentedTest" time="0.075" />
+  <testcase name="insertRecord_withExistingId_failsInsteadOfReplacingAndDroppingEvidence" classname="org.bluecarbon.mrv.LocalDataPreservationInstrumentedTest" time="0.012" />
+  <testcase name="upsertProjects_addsNewProjectsAndKeepsChildrenOfExistingOnes" classname="org.bluecarbon.mrv.LocalDataPreservationInstrumentedTest" time="0.011" />
+  <testcase name="migrate1To3_preservesRecordsSyncStateRemoteIdsEvidenceAndQuarantinesUnownedLegacyRows" classname="org.bluecarbon.mrv.RoomMigrationTest" time="0.106" />
+  <testcase name="migrate2To3_usingExportedSchema_preservesDataAndAddsOwnershipColumns" classname="org.bluecarbon.mrv.RoomMigrationTest" time="0.101" />
+  <testcase name="processRestartAndRepeatedCycles_preserveEncryptedSessionIsolationAndRejectUnauthenticatedWrites" classname="org.bluecarbon.mrv.SharedDeviceIsolationInstrumentedTest" time="0.19" />
+  <testcase name="logoutWhileSyncInProgress_immediatelyAbortsUploadAndNeverUsesNextUsersToken" classname="org.bluecarbon.mrv.SharedDeviceIsolationInstrumentedTest" time="0.128" />
+  <testcase name="expiredSession401_followedByWorkerBLogin_doesNotUploadWorkerARecord" classname="org.bluecarbon.mrv.SharedDeviceIsolationInstrumentedTest" time="0.191" />
+  <testcase name="workerA_logoutThenWorkerB_login_isolatesQueueAndResumesForWorkerA" classname="org.bluecarbon.mrv.SharedDeviceIsolationInstrumentedTest" time="0.701" />
+  <testcase name="doWorkBody_noSession_makesNoRequests" classname="org.bluecarbon.mrv.SyncWorkerProductionWiringInstrumentedTest" time="0.069" />
+  <testcase name="doWorkBody_syncsOnlySnapshotOwnersRecordsWithThatOwnersToken" classname="org.bluecarbon.mrv.SyncWorkerProductionWiringInstrumentedTest" time="0.286" />
+  <testcase name="logoutDuringInFlightCreate_cancelsRunningPassAndQueuedWork_recordStaysQueued" classname="org.bluecarbon.mrv.SyncWorkerProductionWiringInstrumentedTest" time="0.132" />
+  <testcase name="doWorkBody_401ExpiresThatSessionAndCancelsQueuedUniqueWork" classname="org.bluecarbon.mrv.SyncWorkerProductionWiringInstrumentedTest" time="0.109" />
+  <testcase name="transient503DuringEvidenceUpload_retriesWithoutDuplicateCreate" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.202" />
+  <testcase name="submit409_unrelatedConflictOrStillDraftOrWrongClientRef_marksSyncFailedAndPreservesEvidence" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.414" />
+  <testcase name="attachingSameImageTwice_keepsOneQueueRow" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.034" />
+  <testcase name="permanent400ClientError_marksSyncFailedWithoutRetry" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.009" />
+  <testcase name="serverEvidenceHashMismatchOrMissingMetadata_refusesCompletion" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.225" />
+  <testcase name="expiredSession401_onCreate_preservesQueueAndReportsAuthBlocked" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.012" />
+  <testcase name="concurrentSyncPasses_areSerialized_andUploadOnce" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.164" />
+  <testcase name="happyPath_realBackendShapes_createsUploadsAndSubmits" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.136" />
+  <testcase name="expiredSession401_onSubmit_keepsRecordQueued" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.134" />
+  <testcase name="lostUploadResponse_thenDuplicate409_adoptsServerCopyAndSubmits" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.164" />
+  <testcase name="lostSubmitResponse_then409WithVerifiedSubmittedRecord_marksSynced" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.165" />
+  <testcase name="lostCreateResponse_retriesSameClientRefAndCompletes" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.132" />
+  <testcase name="submit409_anotherUsersRecordOrMissingIdentityFields_neverMarksSynced" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.413" />
+  <testcase name="requeueFailed_resetsFailedRecordsAndRejectedEvidence_butNotMissingFiles" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.037" />
+  <testcase name="create409_listMatchWithoutSubmitter_isNotAdopted" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.072" />
+  <testcase name="submit409_lookup5xxRetriesAnd401BlocksAuthWithoutLosingEvidence" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.324" />
+  <testcase name="retryFailed_keepsIntegrityRejectionsButRequeuesRetryableOnes" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.287" />
+  <testcase name="missingAccuracyOrInvalidGpsInQueue_refusesUploadBeforeSending" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.038" />
+  <testcase name="expiredSession401_onUpload_keepsEvidencePending_andResumesAfterReLogin" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.197" />
+  <testcase name="modifiedImageAfterHashing_refusesUploadAndMarksIntegrityMismatch" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.043" />
+  <testcase name="duplicate409_whenSameImageBelongsToAnotherRecord_isRejected" classname="org.bluecarbon.mrv.SyncWorkflowInstrumentedTest" time="0.132" />
+</testsuite>
