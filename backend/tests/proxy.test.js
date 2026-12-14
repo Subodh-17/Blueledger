@@ -25,3 +25,39 @@ test("with one trusted hop a forged leftmost X-Forwarded-For cannot choose the c
   assert.equal(await ipSeen(trustProxy(undefined), "6.6.6.6"), "127.0.0.1", "unset: the socket peer, headers ignored");
   assert.equal(await ipSeen(trustProxy("true"), "6.6.6.6"), "127.0.0.1", "'true' is not accepted as trust-everything");
 });
+
+// The real application, loaded in a fresh process with the given TRUST_PROXY: returns the trust setting it applied and the
+// rate-limit counter its own limiter reports for each X-Forwarded-For value. This exercises app.js wiring, not the helper alone.
+function realApp(trust, forwardedFor) {
+  const { spawnSync } = require("child_process"), path = require("path");
+  const env = { ...process.env, XFF: JSON.stringify(forwardedFor) };
+  if (trust === undefined) delete env.TRUST_PROXY; else env.TRUST_PROXY = trust;
+  const script = `const app = require(${JSON.stringify(path.join(__dirname, "..", "src", "app"))});
+const s = app.listen(0, "127.0.0.1", async () => {
+  const out = { trust: app.get("trust proxy"), remaining: [] };
+  for (const x of JSON.parse(process.env.XFF)) {
+    const r = await fetch("http://127.0.0.1:" + s.address().port + "/api/__no_such_route", { headers: { "x-forwarded-for": x } });
+    out.remaining.push(Number(r.headers.get("ratelimit-remaining")));
+  }
+  console.log("RESULT " + JSON.stringify(out)); process.exit(0);
+});`;
+  const r = spawnSync(process.execPath, ["-e", script], { env, encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.split(/\r?\n/).find((l) => l.startsWith("RESULT ")).slice(7));
+}
+
+test("the real app applies TRUST_PROXY=1 as one hop: a forged X-Forwarded-For neither moves nor splits the client's rate-limit bucket", () => {
+  const r = realApp("1", ["6.6.6.6, 203.0.113.1", "7.7.7.7, 203.0.113.1", "6.6.6.6, 203.0.113.2"]);
+  assert.equal(r.trust, 1, "app.js applies the parsed hop count, not unrestricted trust");
+  const [first, sameClientNewForgery, otherClient] = r.remaining;
+  assert.equal(sameClientNewForgery, first - 1, "the same client with a different forged value is counted in the same bucket");
+  assert.equal(otherClient, first, "a different client behind the same proxy gets its own bucket");
+});
+
+test("the real app never falls back to trusting every proxy: unset, 0, true and malformed values key on the socket address", () => {
+  for (const v of [undefined, "0", "true", "yes", "1.5", "10", "loopback"]) {
+    const r = realApp(v, ["6.6.6.6", "7.7.7.7"]);
+    assert.notEqual(r.trust, true, `TRUST_PROXY=${v} must not become trust-everything`);
+    assert.equal(r.remaining[1], r.remaining[0] - 1, `TRUST_PROXY=${v}: different forged X-Forwarded-For values share the socket peer's bucket`);
+  }
+});
