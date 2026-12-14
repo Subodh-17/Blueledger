@@ -2,7 +2,7 @@
 
 Base path `/api`. JSON in/out. Authenticated routes need `Authorization: Bearer <token>` from `POST /api/auth/login`.
 List endpoints accept `page`, `pageSize` (≤ 100), `sort`, `dir`, `q` and endpoint-specific filters and return `pagination: {page, pageSize, total, totalPages, sort, dir}`.
-Every response has `X-Request-Id` (also in error bodies); `RateLimit-*` headers are returned, `Retry-After` on 429. Transfers and retirements accept an `Idempotency-Key` header (8–100 characters).
+Every response has `X-Request-Id` (also in error bodies); `RateLimit-*` headers are returned, `Retry-After` on 429. Transfers and retirements require an `Idempotency-Key` header (8–100 characters of `A-Z a-z 0-9 _ -`; `400` without it). Repeating the same request with the same key returns the original result; reusing a key for a different request returns `409` while the first is in progress or once it has completed. See *Transfer and retirement outcomes* below before retrying anything.
 Errors: `{ "error": string, "details"?: object, "requestId": string }` with 400 (validation), 401, 403, 404, 409 (state, duplicate or blockchain rejection), 413, 422 (business rule), 429, 502/503 (blockchain or database unavailable).
 
 | Method | Path | Roles | Purpose |
@@ -45,6 +45,21 @@ Errors: `{ "error": string, "details"?: object, "requestId": string }` with 400 
 | POST | `/system/reconcile` | admin | Resume interrupted blockchain operations |
 | GET | `/audit`, `/audit/verify` | admin, verifier / admin | Audit entries; hash-chain integrity |
 
+
+### Transfer and retirement outcomes
+The on-chain reference of a transfer or retirement is derived from its `Idempotency-Key`, so a key names one logical operation. Treat the outcomes differently:
+- **`201`**: the operation completed. Repeating the identical request with the same key returns this same result; it does not move credits again.
+- **Idempotency conflict (`409`, "already used for a different completed operation", "a different operation … is already in progress" or "already being processed")**: nothing new was done for this request. Do not change the body under that key.
+- **Blockchain rejection (`409`, "The blockchain network rejected the transaction")**: the operation is recorded as `FAILED`. `FAILED` is **not** proof that the reference was never executed: a transaction reported as dropped can still be mined later, after its resubmission was rejected.
+- **Ambiguous outcome (`503`, "submitted but is not confirmed yet", "network unavailable" or "registry update did not complete")**: the operation is stored and will be completed automatically. Retry only with the same key and the identical body, or wait.
+
+After a `FAILED` or ambiguous outcome:
+1. Do not retry under the same key with a corrected body. The server currently accepts that restart for `FAILED` operations, but if the original transaction was mined late, the registry would record the corrected amount against it.
+2. Do not reuse a key, or its on-chain reference, for a different logical operation.
+3. Reconcile first. An administrator checks the operation and its events (`GET /chain/operations`, `GET /chain/operations/:id/events`), the batch's registry-versus-on-chain balances (`GET /credits/:id`) and `GET /system/consistency`.
+4. Start a replacement, with a new key, only after the original is shown to have had no on-chain effect.
+
+This is a documented procedure, not a fix: the server-side safeguard is proposed separately and is not implemented.
 
 ### Notes on the new endpoints
 - **GeoJSON contract:** WGS 84 longitude, latitude; Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon; optional feature properties `observedAt`, `capturedAt`, `species`, `count`, `unit`, `collector`, `sensor`. Limits (environment): `GEO_MAX_BYTES` (5 MB), `GEO_MAX_FEATURES` (5000), `GEO_MAX_VERTICES` (250000). See the header of `backend/src/services/geo.js`.

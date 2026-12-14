@@ -409,6 +409,90 @@ test("credit batch: upholding keeps the hold and on-chain freeze and enables can
   assert.deepEqual(a11y(), []);
 });
 
+test("credit batch: a holder transfers through the form; the request carries an idempotency key and a retry after a timeout reuses it", async () => {
+  await login("field.trust@field.example"); unstub(); await nav("#/credits/1");
+  const f = () => doc.querySelector("form[data-form=move]");
+  assert.ok(f(), "the holder is offered the transfer form");
+  const me = (await db.query("SELECT organization_id FROM users WHERE email='field.trust@field.example'")).rows[0].organization_id;
+  const transfers = async () => (await db.query("SELECT COUNT(*)::int n FROM credit_events WHERE credit_id=1 AND event_type='TRANSFERRED'")).rows[0].n;
+  const before = await transfers(), sent = [], real = realFetch();
+  let timeoutOnce = true;
+  w.fetch = (u, o) => {
+    if (/\/api\/credits\/1\/transfer$/.test(String(u))) {
+      sent.push(o?.headers?.["idempotency-key"]);
+      if (timeoutOnce) { timeoutOnce = false; return Promise.resolve(json(503, { error: "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." })); }
+    }
+    return real(u, o);
+  };
+  const submit = async () => {
+    f().elements.amount.value = "1";
+    f().elements.toOrgId.value = [...f().elements.toOrgId.options].find((o) => Number(o.value) !== me).value;
+    f().requestSubmit(f().querySelector("button[value=transfer]")); await sleep(300); dlgBtn("ok").click(); await sleep(2500);
+  };
+  try { await submit(); await submit(); } finally { unstub(); }
+  assert.equal(sent.length, 2, "two attempts reached the API");
+  assert.match(sent[0] || "", /^[A-Za-z0-9_-]{8,100}$/, "the transfer request carries an Idempotency-Key");
+  assert.equal(sent[1], sent[0], "retrying the same request after a timeout reuses its key, so it cannot transfer twice");
+  assert.ok(toasts().some((t) => t.startsWith("Transfer confirmed")), toasts().join("|"));
+  assert.equal(await transfers(), before + 1, "exactly one transfer was recorded");
+});
+
+const idemSlots = () => Array.from({ length: w.sessionStorage.length }, (_, i) => w.sessionStorage.key(i)).filter((k) => k.startsWith("bcr_idem:"));
+
+test("credit batch: a confirmed transfer retires its key, so a new identical transfer gets a fresh key and is executed, not replayed", async () => {
+  await login("field.trust@field.example"); unstub(); await nav("#/credits/1");
+  const f = () => doc.querySelector("form[data-form=move]");
+  const me = (await db.query("SELECT organization_id FROM users WHERE email='field.trust@field.example'")).rows[0].organization_id;
+  const transfers = async () => (await db.query("SELECT COUNT(*)::int n FROM credit_events WHERE credit_id=1 AND event_type='TRANSFERRED'")).rows[0].n;
+  const before = await transfers(), sent = [], real = realFetch();
+  w.fetch = (u, o) => { if (/\/api\/credits\/1\/transfer$/.test(String(u))) sent.push(o?.headers?.["idempotency-key"]); return real(u, o); };
+  const submit = async () => {
+    f().elements.amount.value = "1";
+    f().elements.toOrgId.value = [...f().elements.toOrgId.options].find((o) => Number(o.value) !== me).value;
+    f().requestSubmit(f().querySelector("button[value=transfer]")); await sleep(300); dlgBtn("ok").click(); await sleep(2500);
+  };
+  try {
+    await submit();
+    assert.deepEqual(idemSlots(), [], "a confirmed transfer leaves no pending key behind");
+    await submit();
+  } finally { unstub(); }
+  assert.equal(sent.length, 2, "both submissions reached the API");
+  assert.match(sent[1] || "", /^[A-Za-z0-9_-]{8,100}$/);
+  assert.notEqual(sent[1], sent[0], "a new transfer after a confirmed one must not reuse the completed key");
+  assert.equal(await transfers(), before + 2, "both transfers were executed; the second was not answered with a replay of the first");
+  assert.deepEqual(idemSlots(), []);
+});
+
+test("credit batch: a pending key belongs to the user who created it; another user on the same tab gets a fresh key and the first user keeps theirs", async () => {
+  const orgOf = async (email) => (await db.query("SELECT organization_id FROM users WHERE email=$1", [email])).rows[0].organization_id;
+  const A = "field.trust@field.example", B = "field.village@field.example", orgA = await orgOf(A), orgB = await orgOf(B);
+  const setup = await fetch(`${base}/api/credits/1/transfer`, { method: "POST", body: JSON.stringify({ toOrgId: orgB, amount: 1 }), // gives B's organization a balance in batch 1
+    headers: { authorization: `Bearer ${await apiToken(A)}`, "content-type": "application/json", "idempotency-key": `ui-setup-${Date.now()}` } });
+  assert.equal(setup.status, 201, await setup.text());
+  const signOutAndIn = async (email) => { // the app's own sign-out, which (unlike login()) leaves sessionStorage in place
+    ev(doc.querySelector("[data-action=logout]")); await sleep(1200);
+    const lf = doc.querySelector("form[data-form=login]"); lf.elements.email.value = email; lf.elements.password.value = cfg.referencePassword; ev(lf, "submit"); await sleep(1300);
+  };
+  const attempt = async () => { // identical form values for both users: 1 credit of batch 1 to an organization that is neither A's nor B's
+    await nav("#/credits/1"); const f = doc.querySelector("form[data-form=move]"); assert.ok(f, "the holder is offered the transfer form");
+    f.elements.amount.value = "1"; f.elements.toOrgId.value = [...f.elements.toOrgId.options].find((o) => ![orgA, orgB].includes(Number(o.value))).value;
+    f.requestSubmit(f.querySelector("button[value=transfer]")); await sleep(300); dlgBtn("ok").click(); await sleep(1500);
+  };
+  const sent = [];
+  await login(A); const real = realFetch();
+  w.fetch = (u, o) => {
+    if (!/\/api\/credits\/1\/transfer$/.test(String(u))) return real(u, o);
+    sent.push(o?.headers?.["idempotency-key"]);
+    return Promise.resolve(json(503, { error: "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." }));
+  };
+  try { await attempt(); await signOutAndIn(B); await attempt(); await signOutAndIn(A); await attempt(); } finally { unstub(); }
+  assert.equal(sent.length, 3, "three attempts reached the API");
+  assert.ok(sent.every((k) => /^[A-Za-z0-9_-]{8,100}$/.test(k || "")), JSON.stringify(sent));
+  assert.notEqual(sent[1], sent[0], "another user signing in on the same tab must not reuse the previous user's pending key");
+  assert.equal(sent[2], sent[0], "the first user, signing back in, retries the same pending request with the same key");
+  for (const k of idemSlots()) w.sessionStorage.removeItem(k);
+});
+
 
 test("navigation: a slow page that finishes after the user moved on does not overwrite the current page or its handlers", async () => {
   await login("admin@nccr.example"); unstub(); await nav("#/overview");
