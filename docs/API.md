@@ -2,7 +2,7 @@
 
 Base path `/api`. JSON in/out. Authenticated routes need `Authorization: Bearer <token>` from `POST /api/auth/login`.
 List endpoints accept `page`, `pageSize` (≤ 100), `sort`, `dir`, `q` and endpoint-specific filters and return `pagination: {page, pageSize, total, totalPages, sort, dir}`.
-Every response has `X-Request-Id` (also in error bodies); `RateLimit-*` headers are returned, `Retry-After` on 429. Transfers and retirements accept an `Idempotency-Key` header (8–100 characters).
+Every response has `X-Request-Id` (also in error bodies); `RateLimit-*` headers are returned, `Retry-After` on 429. Transfers and retirements require an `Idempotency-Key` header (8–100 characters of `A-Z a-z 0-9 _ -`; `400` without it). Repeating the same request with the same key returns the original result; reusing a key for a different request returns `409` while the first is in progress or once it has completed (a key whose operation failed may be retried with a corrected request).
 Errors: `{ "error": string, "details"?: object, "requestId": string }` with 400 (validation), 401, 403, 404, 409 (state, duplicate or blockchain rejection), 413, 422 (business rule), 429, 502/503 (blockchain or database unavailable).
 
 | Method | Path | Roles | Purpose |
