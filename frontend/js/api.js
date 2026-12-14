@@ -28,8 +28,8 @@ function fail(res, data) {
   const detail = d && !d.operationId && !d.txHash ? " — " + (d.failed ? d.failed.map((f) => f.detail).join("; ") : Object.entries(d).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("; ")) : "";
   return Object.assign(new Error((data?.error || `Request failed (${res.status})`) + detail), { status: res.status, details: d, requestId: data?.requestId });
 }
-async function request(method, path, body) {
-  const headers = {}; const t = getToken();
+async function request(method, path, body, extra) {
+  const headers = { ...extra }; const t = getToken();
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   let res;
@@ -43,7 +43,7 @@ const qs = (o) => { const p = new URLSearchParams(Object.entries(o || {}).filter
 
 export const api = {
   get: (p, query) => request("GET", p + qs(query)),
-  post: (p, b) => request("POST", p, b || {}), put: (p, b) => request("PUT", p, b), patch: (p, b) => request("PATCH", p, b),
+  post: (p, b, headers) => request("POST", p, b || {}, headers), put: (p, b) => request("PUT", p, b), patch: (p, b) => request("PATCH", p, b),
   delete: (p, b) => request("DELETE", p, b || {}),
   /** Multipart upload with progress callback (0-100). */
   upload(path, form, onProgress) {

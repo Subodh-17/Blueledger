@@ -140,7 +140,10 @@ async function run(type, key, payload, { actor, projectId, recordId, reserve, op
     return !!ins.rows[0];
   });
   const cur = (await db.query("SELECT * FROM chain_operations WHERE idempotency_key=$1", [key])).rows[0];
-  if (cur.status === "COMPLETED") return { result: cur.result, tx: cur.tx_hash ? { txHash: cur.tx_hash, blockNumber: cur.block_number == null ? null : Number(cur.block_number) } : null, replayed: true };
+  if (cur.status === "COMPLETED") {
+    if (!created && !same(cur.payload, JSON.parse(json))) throw new HttpError(409, "This request identity was already used for a different completed operation", { operationId: Number(cur.id) });
+    return { result: cur.result, tx: cur.tx_hash ? { txHash: cur.tx_hash, blockNumber: cur.block_number == null ? null : Number(cur.block_number) } : null, replayed: true };
+  }
   if (!created) {
     if (cur.status === "FAILED") {
       await db.tx(async (c) => {

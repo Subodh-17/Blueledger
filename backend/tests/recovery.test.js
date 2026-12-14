@@ -195,6 +195,15 @@ test("a transfer or retirement without an Idempotency-Key is refused; replays of
   assert.equal(a.status, 201); assert.equal(b.status, 201); assert.equal(a.body.tx.txHash, b.body.tx.txHash, "the replay returns the original transaction");
 });
 
+test("a completed Idempotency-Key reused for a different request is refused, not reported as the old success", async () => {
+  const k = key(), before = await bal(env.orgs.buyer);
+  const a = await move("buyer", credit.id, "retire", { amount: 1, reason: "First retirement under this key" }, k);
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  const b = await move("buyer", credit.id, "retire", { amount: 2, reason: "A different request reusing the key" }, k);
+  assert.equal(b.status, 409, `a different request with a used key must be refused: ${JSON.stringify(b.body)}`);
+  assert.equal(await bal(env.orgs.buyer), before - 1, "only the first retirement moved credits");
+});
+
 test("issuance and verification survive crashes at the confirmation boundary and are never applied twice", async () => {
   const a = env.as("admin"), f = env.as("fieldA"), v = env.as("verifier");
   const rec = (await f.post("/api/records", recordBody(P.id, { activityDate: "2026-09-01" }))).body.record;

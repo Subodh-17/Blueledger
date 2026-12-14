@@ -36,4 +36,7 @@ function headers(_req, res, next) {
 const DB_DOWN = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "57P01", "57P03", "08000", "08001", "08003", "08006", "53300"]);
 const isDbDown = (e) => DB_DOWN.has(e.code) || /timeout exceeded when trying to connect|Connection terminated|the database system is/i.test(e.message || "");
 
-module.exports = { requestId, limiter, headers, isDbDown };
+// Express "trust proxy" from TRUST_PROXY: a hop count (0-9) only. "true" would trust every hop and let any client forge X-Forwarded-For.
+const trustProxy = (v) => (/^\s*\d\s*$/.test(v || "") ? Number(v) : false);
+
+module.exports = { requestId, limiter, headers, isDbDown, trustProxy };
