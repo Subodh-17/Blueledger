@@ -4,7 +4,7 @@ Monitoring, reporting and verification (MRV) registry for blue-carbon restoratio
 on-chain record anchoring and traceable credit issuance, transfer and retirement. Developed against problem statement SIH25038
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-12`, serving `main` @ `0340e9b`. There is no live backend demo: the Render services `blueledger-backend` and `blueledger-backend-d9e5`, created by a Blueprint sync on `2026-12-08`, both failed to deploy `0340e9b` (`update_failed`); the project's Supabase database is paused; Vercel `blueledger-sigma.vercel.app` returns `404`; the earlier Render `blueledger-backend-k4rg.onrender.com` demo is inactive.)*
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The carbon coefficients in the assessment methodology are **unvalidated placeholders**
