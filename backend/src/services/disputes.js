@@ -22,20 +22,11 @@ const NOTE = "Transfers and retirements are paused in the registry and the credi
 const caseHashOf = (creditId, disputeId, tag) =>
   "0x" + crypto.createHash("sha256").update(`dispute:${creditId}:${disputeId}:${tag}`).digest("hex");
 
-async function cancelUnsentPendingFreeze(creditId) {
-  await db.query(
-    `UPDATE chain_operations
-     SET status='FAILED', last_error='Superseded before submission because no active disputes remain', updated_at=NOW()
-     WHERE op_type='CREDIT_FREEZE' AND status='PENDING' AND tx_hash IS NULL AND (payload->>'creditId')::int=$1 AND (payload->>'frozen')::boolean=TRUE`,
-    [creditId]
-  );
-}
-
 async function syncFreeze(actor, creditId, disputeId, frozen, tag) {
   const caseHash = caseHashOf(creditId, disputeId, tag);
   const key = `freeze:${creditId}:${tag}:${disputeId}`;
   const adminId = actor?.role === C.ROLES.ADMIN ? actor.id : null;
-  if (!frozen) await cancelUnsentPendingFreeze(creditId);
+  // Stale freeze checks now execute safely inside CREDIT_FREEZE.submit under attempt fencing.
   try {
     const out = await ops.run("CREDIT_FREEZE", key, { creditId, frozen: !!frozen, caseHash, adminId, disputeId }, { actor, opRef: null });
     return { synced: true, frozen: !!frozen, txHash: out.tx?.txHash || null, error: null };
@@ -160,7 +151,7 @@ async function forCredit(actor, creditId) {
 /** Throws 409 when an unresolved dispute holds the batch. Pass the transaction client where there is one, so the check and the reservation are one unit. */
 async function assertNoHold(c, creditId) {
   const rows = (await c.query("SELECT code, status FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2) ORDER BY id", [creditId, HOLD_STATUSES])).rows;
-  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry and frozen on-chain until it is resolved.`, { disputes: rows.map((r) => r.code) });
+  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry and frozen on-chain until it is resolved.`, { disputes: rows.map((r) => r.code), code: "PRECONDITION_FAILED" });
 }
 const countActive = async (c, creditId) => Number((await c.query("SELECT COUNT(*) AS n FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2)", [creditId, HOLD_STATUSES])).rows[0].n);
 

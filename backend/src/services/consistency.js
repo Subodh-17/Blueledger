@@ -23,9 +23,25 @@ async function check() {
     if (onChainCancelled !== cr.cancelled) out.mismatches.push({ type: "CANCELLED", credit: cr.id, record: cr.code, registry: cr.cancelled, onChain: onChainCancelled });
     if (onChainHeld + onChainRetired + onChainCancelled !== cr.issued) out.mismatches.push({ type: "SUPPLY", credit: cr.id, record: cr.code, issued: cr.issued, onChainHeldByKnownHolders: onChainHeld, onChainRetired, onChainCancelled });
   }
-  // Transfers/retirements on-chain for our records that no registry operation accounts for (for example performed directly on the contract).
-  const refs = new Set((await db.query("SELECT op_ref FROM chain_operations WHERE op_ref IS NOT NULL")).rows.map((r) => r.op_ref));
-  for (const ev of await chain.allRefEvents()) if (known.has(ev.recordId) && !refs.has(ev.ref)) out.mismatches.push({ type: "UNKNOWN_CHAIN_EVENT", kind: ev.kind, amount: ev.amount, ref: ev.ref, tx: ev.tx });
+  // Partition active/completed vs FAILED op_ref operations so late-mined tx on a FAILED row is reported cleanly once as FAILED_WITH_CHAIN_EFFECT.
+  const opsWithRef = (await db.query("SELECT id, op_ref, op_type, status FROM chain_operations WHERE op_ref IS NOT NULL")).rows;
+  const nonFailedRefs = new Set(opsWithRef.filter((r) => r.status !== "FAILED").map((r) => r.op_ref));
+  const failedByRef = new Map(opsWithRef.filter((r) => r.status === "FAILED").map((r) => [r.op_ref, r]));
+  const seenFailedRefs = new Set();
+  for (const ev of await chain.allRefEvents()) {
+    if (failedByRef.has(ev.ref)) {
+      seenFailedRefs.add(ev.ref);
+      const f = failedByRef.get(ev.ref);
+      out.mismatches.push({ type: "FAILED_WITH_CHAIN_EFFECT", operation: Number(f.id), opType: f.op_type, kind: ev.kind, amount: ev.amount, ref: ev.ref, tx: ev.tx });
+    } else if (known.has(ev.recordId) && !nonFailedRefs.has(ev.ref)) {
+      out.mismatches.push({ type: "UNKNOWN_CHAIN_EVENT", kind: ev.kind, amount: ev.amount, ref: ev.ref, tx: ev.tx });
+    }
+  }
+  for (const [ref, f] of failedByRef) {
+    if (!seenFailedRefs.has(ref) && (await chain.refUsed(ref))) {
+      out.mismatches.push({ type: "FAILED_WITH_CHAIN_EFFECT", operation: Number(f.id), opType: f.op_type, ref });
+    }
+  }
   // Registry operations that claim completion but whose reference is not on-chain.
   for (const o of (await db.query("SELECT id, op_ref, op_type FROM chain_operations WHERE op_ref IS NOT NULL AND status='COMPLETED'")).rows) if (!(await chain.refUsed(o.op_ref))) out.mismatches.push({ type: "COMPLETED_WITHOUT_CHAIN_EFFECT", operation: Number(o.id), opType: o.op_type });
   out.ok = out.mismatches.length === 0;

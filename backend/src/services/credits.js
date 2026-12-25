@@ -112,7 +112,7 @@ async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
 
   const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId], "Credit not found");
   await disputes.assertNoHold(db, creditId); // fail fast; checked again inside the reservation transaction below
-  if (credit.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.");
+  if (credit.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.", { code: "PRECONDITION_FAILED" });
   if (kind === "TRANSFERRED") {
     const to = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [toOrgId], "Destination organization not found");
     if (!to.wallet_address) throw new HttpError(422, "Destination organization has no wallet address");
@@ -122,10 +122,10 @@ async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
   const reserve = async (client, opId) => {
     await disputes.assertNoHold(client, creditId);
     const locked = await C.one(client, "SELECT is_frozen FROM carbon_credits WHERE id=$1 FOR SHARE", [creditId], "Credit not found");
-    if (locked.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.");
+    if (locked.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.", { code: "PRECONDITION_FAILED" });
     const a = await availableBalance(client, creditId, fromOrgId);
-    if (a.available < amount) throw new HttpError(409, `Insufficient available balance (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`);
-    await client.query(`INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', amount=$4, updated_at=NOW()`, [opId, creditId, fromOrgId, amount]);
+    if (a.available < amount) throw new HttpError(409, `Insufficient available balance (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`, { code: "PRECONDITION_FAILED" });
+    await client.query(`INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET org_id=$3, status='ACTIVE', amount=$4, updated_at=NOW()`, [opId, creditId, fromOrgId, amount]);
   };
   const out = await ops.run(kind === "TRANSFERRED" ? "CREDIT_TRANSFER" : "CREDIT_RETIRE", key, { creditId, fromOrgId, toOrgId: toOrgId || null, amount, reason: reason || null, actorId: actor.id, ref },
     { actor, projectId: credit.project_id, recordId: credit.record_id, reserve, opRef: ref });
@@ -163,7 +163,7 @@ async function detail(creditId, { live = true } = {}) {
   return { credit, events, balances, activeDisputes };
 }
 
-async function cancelCredits(actor, creditId, body) {
+async function cancelCredits(actor, creditId, body, headerKey) {
   if (actor.role !== C.ROLES.ADMIN) throw new HttpError(403, "Only NCCR admin can cancel credits");
   const v = validator();
   const orgId = v.num(body, "holderOrgId", { int: true, min: 1 });
@@ -183,7 +183,10 @@ async function cancelCredits(actor, creditId, body) {
   const ver = (await db.query("SELECT verifier_id FROM verification_records WHERE record_id=$1 AND decision='VERIFIED' ORDER BY id DESC LIMIT 1", [credit.record_id])).rows[0];
   if (ver && ver.verifier_id === actor.id) throw new HttpError(403, "The verifier of a record cannot cancel its credits (separation of duties)");
 
-  const idempotencyKey = body.idempotencyKey;
+  if (headerKey && body.idempotencyKey != null && String(headerKey) !== String(body.idempotencyKey)) {
+    throw new HttpError(400, "Idempotency-Key header does not match request body idempotencyKey");
+  }
+  const idempotencyKey = headerKey ?? body.idempotencyKey;
   if (idempotencyKey != null && !/^[A-Za-z0-9_-]{8,100}$/.test(String(idempotencyKey))) {
     throw new HttpError(400, "idempotencyKey must be 8-100 characters (letters, digits, - or _)");
   }
@@ -195,11 +198,11 @@ async function cancelCredits(actor, creditId, body) {
   const reserve = async (client, opId) => {
     const a = await availableBalance(client, creditId, orgId);
     if (a.available < amount) {
-      throw new HttpError(409, `Insufficient available balance for this organization (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`);
+      throw new HttpError(409, `Insufficient available balance for this organization (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`, { code: "PRECONDITION_FAILED" });
     }
     await client.query(
       `INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', amount=$4, updated_at=NOW()`,
+       ON CONFLICT (op_id) DO UPDATE SET org_id=$3, status='ACTIVE', amount=$4, updated_at=NOW()`,
       [opId, creditId, orgId, amount]
     );
   };
