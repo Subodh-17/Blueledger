@@ -18,6 +18,7 @@ const hasBinary = () => {
   }
 };
 
+const engine = () => (hasBinary() ? "ClamAV daemon" : "ClamAV emulator");
 const available = () => true; // Real binary or protocol-compliant mock emulator
 
 async function waitPing(port, tries = 60) {
@@ -130,4 +131,4 @@ async function start(port = 33100) {
   };
 }
 
-module.exports = { available, start, MARKER };
+module.exports = { available, engine, start, MARKER };

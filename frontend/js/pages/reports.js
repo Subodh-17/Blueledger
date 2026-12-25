@@ -1,7 +1,7 @@
 // Registry reports: aggregated, filterable view of GET /api/reports/registry with CSV download.
 // Every figure comes from the server response; totals are the ones the server computed (never a client-side sum), and rows are
 // kept separate by data origin so illustrative sample data is never added to user-entered data.
-import { html, badge, name, num, table, empty, notice, opts, field, withQuery, formData, label } from "../util.js";
+import { RANGE_NOTE, html, badge, name, num, table, empty, notice, opts, field, withQuery, formData, label } from "../util.js";
 
 const GROUPS = [["project", "Project"], ["ecosystem", "Ecosystem"], ["region", "Region"], ["period", "Activity month"], ["status", "Record status"]];
 const STATUSES = ["SUBMITTED", "UNDER_REVIEW", "NEEDS_REVISION", "REJECTED", "VERIFIED"];
@@ -78,7 +78,7 @@ export async function page(ctx, seg, query) {
     ${defs}
     ${r.rows.length ? html`
       <h2>Field observations</h2>${section("Reported and verified records and area", ["Projects", "Reported records", "Verified records", "In review", "Needs revision", "Rejected", "Reported area (ha)", "Verified area (ha)"], (x) => [x.projects, x.records_reported, x.records_verified, x.records_in_review, x.records_needing_revision, x.records_rejected, t(x.reported_area_ha), t(x.verified_area_ha)])}
-      <h2>Estimates — not credits</h2>${section("Estimated carbon quantities", ["Central estimate (tCO₂e)", "Conservative estimate (tCO₂e)"], (x) => [t(x.estimated_central_tco2e, 4), t(x.estimated_conservative_tco2e, 4)])}
+      <h2>Estimates — not credits</h2><p class="small muted">${RANGE_NOTE}</p>${section("Estimated carbon quantities", ["Central estimate (tCO₂e)", "Conservative estimate (tCO₂e)"], (x) => [t(x.estimated_central_tco2e, 4), t(x.estimated_conservative_tco2e, 4)])}
       <h2>Approved and issued credits</h2>${section("Approved eligible quantities and issued credits", ["Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Cancelled (t)", "Outstanding (t)"], (x) => [t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.cancelled_tonnes ?? 0, 4), t(x.outstanding_tonnes, 4)])}
       <h2>Totals for the selected filters</h2>${table({ caption: "Totals computed by the registry, one row per data origin", heads: ["Data origin", "Projects", "Reported records", "Verified records", "Reported area (ha)", "Estimated central (tCO₂e)", "Approved eligible (t)", "Issued (t)", "Transferred (t)", "Retired (t)", "Cancelled (t)", "Outstanding (t)"],
         rows: r.totals.map((x) => [originCell(x.data_origin), x.projects, x.records_reported, x.records_verified, t(x.reported_area_ha), t(x.estimated_central_tco2e, 4), t(x.eligible_approved_tonnes, 0), t(x.issued_tonnes, 4), t(x.transferred_tonnes, 4), t(x.retired_tonnes, 4), t(x.cancelled_tonnes ?? 0, 4), t(x.outstanding_tonnes, 4)]) })}

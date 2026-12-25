@@ -59,6 +59,8 @@ export const fmtDate = (d) => (d ? String(d).slice(0, 10) : "—");
 export const fmtTime = (d) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 export const num = (n, d = 2) => (n == null || n === "" || Number.isNaN(Number(n)) ? "—" : Number(n).toLocaleString(undefined, { maximumFractionDigits: d }));
 export const bytes = (n) => (n == null ? "—" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+// Shown beside every estimate: a reader otherwise takes the range for the accuracy of the site.
+export const RANGE_NOTE = "Tonnages use general average rates, not carbon measured at this site. Any range shown is not the accuracy of the site: the true amount can fall well outside it.";
 export const hash = (h, n = 10) => (h ? html`<span class="hash"><code title="${h}">${h.slice(0, 2 + n)}…${h.slice(-6)}</code><button type="button" class="secondary sm" data-action="copy" data-value="${h}" aria-label="Copy full value">Copy</button></span>` : "—");
 
 // ── tables, pagination, forms ──

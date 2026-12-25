@@ -328,7 +328,7 @@ echo "=== Android Field Sync Simulation Complete ==="
 
 ### 8. Release Blocker & Recommendations
 
-- **Current Repository Status:** In Increment 4, the complete native Android codebase was implemented in the workspace under `android/`. It includes Jetpack Compose UI, Room SQLite database, WorkManager background sync workers, CameraX integration, Retrofit2/OkHttp REST client with client-side SHA-256 pre-calculation, and unit test suites.
+- **Current Repository Status:** In Increment 4, a native Android codebase was added under `android/`. **It has no photo capture yet: the camera screen is not implemented, so the app saves drafts only.** It includes Jetpack Compose UI, Room SQLite database, WorkManager background sync workers, Retrofit2/OkHttp REST client with client-side SHA-256 pre-calculation, and unit test suites.
 - **Android Project Structure:**
   - `android/build.gradle` & `android/settings.gradle` (AGP 8.5.2, Kotlin 2.0.20, Compose)
   - `android/app/build.gradle` (CompileSdk 34, MinSdk 26, Room, WorkManager, Retrofit2)

@@ -7,8 +7,8 @@ on-chain record anchoring and traceable credit issuance, transfer and retirement
 Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
-> carbon standard and have no legal recognition. The carbon coefficients in the assessment methodology are **unvalidated placeholders**
-> (see [docs/METHODOLOGY.md](docs/METHODOLOGY.md)). The included reference dataset is **illustrative**: it was not collected in the field,
+> carbon standard and have no legal recognition. The default method uses published IPCC Tier 1 averages that nobody has
+> independently reviewed here; the reference dataset uses **unvalidated placeholders** (see [docs/METHODOLOGY.md](docs/METHODOLOGY.md)). The included reference dataset is **illustrative**: it was not collected in the field,
 > does not describe real restoration outcomes, and is labelled "Illustrative dataset" wherever it appears. Nothing here has been independently
 > security-audited or scientifically reviewed.
 
@@ -182,10 +182,10 @@ Server-side role checks and organization scoping; JWTs re-validated against the 
 | 503 "database is unavailable" | PostgreSQL is unreachable; the API recovers when it returns. |
 
 ## 19. Known limitations and external dependencies
-* Not an accredited registry; credits have no legal standing. Carbon coefficients are unvalidated placeholders.
+* Not an accredited registry; credits have no legal standing. Carbon rates are unreviewed published averages (IPCC method) or unvalidated placeholders (reference dataset). Neither describes a specific site.
 * The default network is a local development network with **custodial signing** (the API signs as service accounts and, locally, as holder accounts). A production design needs verifier and holder wallets signing for themselves.
 * No atomic commit between PostgreSQL and the chain (mitigated as described in §13). The audit hash chain detects tampering but is not itself anchored on-chain.
-* Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`); its default emulator config targets local HTTP `10.0.2.2:4000` on `main`.
+* Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`). It saves survey drafts but cannot take photos, so it cannot submit a complete record; its default emulator config targets local HTTP `10.0.2.2:4000` on `main`.
 * No image analysis of any kind. Embedded metadata is read, nothing is inferred from pixels.
 * Basemap tiles come from a third-party tile server (OpenStreetMap by default; mind its usage policy) and were not loadable in the authoring environment. No PostGIS.
 * UI verified with automated jsdom tests only; no visual inspection in a real browser engine or on real devices.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — honest evidence and uncertainty
+- Fixed: the Android app wrote a placeholder image as a "geotagged photo", with fixed coordinates when no location was available. It no longer creates evidence; photo capture is not implemented. The survey form no longer starts with invented numbers.
+- Every page that shows a tonnage says it uses general average rates and is not carbon measured at the site. Parameter tables show the published site range beside the confidence interval.
+- Fixed: the officer's approval and issuance tasks open the page that has those buttons.
+- Kubo and ClamAV tests name the engine they really used (installed service or emulator). Methodology, security and hosting documents corrected.
+
 ## Unreleased — increment 2
 - Added the registry reporting page (`#/reports`) and extended `GET /api/reports/registry` (transferred quantity, project filter, database-computed totals, 500-group cap).
 - Added GeoJSON ingestion (validator, dry run, import as `GEOSPATIAL` evidence with a frozen validation record and same-transaction supersede) and structured planting by species (snapshot in the content hash only when present). Migration 009.
