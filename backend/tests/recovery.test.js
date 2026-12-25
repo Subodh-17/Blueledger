@@ -135,7 +135,7 @@ test("the same idempotency key submitted concurrently executes once", async () =
   assert.ok(rs.some((r) => r.status === 201), JSON.stringify(rs.map((r) => r.status)));
   assert.ok(rs.every((r) => [201, 409].includes(r.status)));
   assert.equal(before - (await onChain(env.accounts[6])), 1, "exactly one unit moved on-chain");
-  assert.equal((await db.query("SELECT COUNT(*)::int n FROM chain_operations WHERE idempotency_key=$1", [`transfer:${credit.id}:${k}`])).rows[0].n, 1);
+  assert.equal((await db.query("SELECT COUNT(*)::int n FROM chain_operations WHERE idempotency_key=$1", [`transfer:${credit.id}:${env.users.buyer}:${k}`])).rows[0].n, 1);
 });
 
 test("chain reorganisation: a transaction that disappears is detected and re-submitted once its effect is proven absent", async () => {
@@ -147,7 +147,7 @@ test("chain reorganisation: a transaction that disappears is detected and re-sub
   await env.provider.send("evm_revert", [snap]); // the block containing the transaction is reorganised away
   // A real node may return the transaction to its mempool and re-mine it (handled: it is then simply CONFIRMED). Here it is lost for good.
   await env.provider.send("hardhat_dropTransaction", [o1.tx_hash]);
-  assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${k}`)), false, "the effect no longer exists on-chain");
+  assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${env.users.buyer}:${k}`)), false, "the effect no longer exists on-chain");
   await unlock();
   const saved = cfg.chain.dropGraceMs; cfg.chain.dropGraceMs = 600000;
   try { const waiting = await ops.reconcile(); assert.equal(waiting.completed, 0, "within the grace period the service waits instead of re-sending"); } finally { cfg.chain.dropGraceMs = saved; }
@@ -202,6 +202,34 @@ test("a completed Idempotency-Key reused for a different request is refused, not
   const b = await move("buyer", credit.id, "retire", { amount: 2, reason: "A different request reusing the key" }, k);
   assert.equal(b.status, 409, `a different request with a used key must be refused: ${JSON.stringify(b.body)}`);
   assert.equal(await bal(env.orgs.buyer), before - 1, "only the first retirement moved credits");
+});
+
+test("two different users using the same Idempotency-Key do not collide or overwrite each other's FAILED op", async () => {
+  const shared = key();
+  const aBal = await bal(env.orgs.a), bBal = await bal(env.orgs.buyer);
+  // 1. COMPLETED op isolation: fieldA and buyer both succeed with the identical Idempotency-Key (no 409 oracle)
+  const a1 = await move("fieldA", credit.id, "retire", { amount: 1, reason: "User A retirement shared key" }, shared);
+  const b1 = await move("buyer", credit.id, "retire", { amount: 1, reason: "User B retirement shared key" }, shared);
+  assert.equal(a1.status, 201, JSON.stringify(a1.body));
+  assert.equal(b1.status, 201, JSON.stringify(b1.body));
+  assert.notEqual(a1.body.tx.txHash, b1.body.tx.txHash);
+  assert.equal(await bal(env.orgs.a), aBal - 1);
+  assert.equal(await bal(env.orgs.buyer), bBal - 1);
+
+  // 2. FAILED op isolation: User B using the same key does not overwrite User A's FAILED row
+  const failKey = key();
+  const aKey = `transfer:${credit.id}:${env.users.fieldA}:${failKey}`;
+  await db.query(
+    `INSERT INTO chain_operations (idempotency_key, op_type, project_id, actor_id, status, payload, last_error)
+     VALUES ($1,'CREDIT_TRANSFER',$2,$3,'FAILED',$4,'simulated revert')`,
+    [aKey, P.id, env.users.fieldA, JSON.stringify({ creditId: credit.id, fromOrgId: env.orgs.a, toOrgId: env.orgs.buyer, amount: 1 })]
+  );
+  const b2 = await move("buyer", credit.id, "transfer", { toOrgId: env.orgs.a, amount: 1 }, failKey);
+  assert.equal(b2.status, 201, JSON.stringify(b2.body));
+  const rowA = (await db.query("SELECT actor_id, status, payload FROM chain_operations WHERE idempotency_key=$1", [aKey])).rows[0];
+  assert.equal(rowA.actor_id, env.users.fieldA, "User A's actor_id was not overwritten");
+  assert.equal(rowA.status, "FAILED", "User A's FAILED status was not overwritten");
+  assert.equal(rowA.payload.fromOrgId, env.orgs.a, "User A's payload was not overwritten");
 });
 
 test("issuance and verification survive crashes at the confirmation boundary and are never applied twice", async () => {

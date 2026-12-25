@@ -61,8 +61,8 @@ test("evidence replaced during a revision: edits stay unpublished until resubmit
   const old = (await db.query("SELECT id, sha256 FROM evidence WHERE record_id=$1 AND kind='FIELD_PHOTO'", [R.id])).rows[0];
   const form = new FormData(); form.append("file", new Blob([uniquePng()]), "new.png"); form.append("captureDate", "2026-06-02");
   assert.equal((await fetch(`${env.base}/api/evidence/${old.id}/replace`, { method: "POST", headers: { authorization: `Bearer ${env.tokens.fieldA}` }, body: form })).status, 201);
-  const editing = await verify(R.code);
-  assert.equal(editing.content, null); assert.equal(editing.contentWithheld, "BEING_EDITED");
+  const editing = await env.anon.get(`/api/public/verify/${R.code}`);
+  assert.equal(editing.status, 404, "NEEDS_REVISION record must not be exposed on public verify");
   const s = await f().post(`/api/records/${R.id}/submit`); assert.equal(s.status, 200, JSON.stringify(s.body));
   const again = await verify(R.code), shas = again.content.record.evidence.map((e) => e.sha256);
   assert.equal(again.content.record.revision, 2); assert.equal(hashJSON(again.content.record), again.onChain.contentHash);
@@ -93,4 +93,17 @@ test("the browser's hash function agrees with the server's", async () => {
   for (const n of [...Array(300).keys(), 1000, 5000]) { const s = "aé✓".repeat(n).slice(0, n); assert.equal(m.exports.keccak256(s), keccak256(toUtf8Bytes(s)), `length ${n}`); }
   const value = { b: [1, null, { z: "ü\"\n", a: 1e21 }], a: -0.5, skip: undefined };
   assert.equal(m.exports.canonical(value), canonical(value)); assert.equal(m.exports.hashJSON(value), hashJSON(value));
+});
+
+test("DRAFT records return 404 on public verify and evidence sort uses deterministic code-unit order", async () => {
+  const draft = (await f().post("/api/records", recordBody(P.id, { activityDate: "2026-07-01" }))).body.record;
+  assert.equal(draft.status, "DRAFT");
+  const pubDraft = await env.anon.get(`/api/public/verify/${draft.code}`);
+  assert.equal(pubDraft.status, 404, "DRAFT record must not be exposed on public verify");
+  const mixed = [
+    { kind: "REMOTE_SENSING", external_ref: "a" },
+    { kind: "REMOTE_SENSING", external_ref: "B" },
+  ];
+  const payload = C.recordPayload(P, { uuid: draft.uuid, revision: 1, activity_type: "MONITORING_SURVEY", activity_date: "2026-07-01", area_ha: 1, measurements: {} }, mixed);
+  assert.deepEqual(payload.evidence.map((e) => e.externalRef), ["B", "a"], "code-unit order places 'B' (66) before 'a' (97)");
 });

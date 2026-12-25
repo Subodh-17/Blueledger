@@ -1,4 +1,4 @@
-name: CI Pipeline — SIH25038 Blue Carbon MRV
+name: CI Pipeline — Blueledger Blue Carbon MRV
 
 on:
   push:

@@ -1,7 +1,7 @@
 # BlueLedger — Blockchain-Based Blue Carbon Registry and MRV System
 
 Monitoring, reporting and verification (MRV) registry for blue-carbon restoration projects (mangroves, seagrass, salt marsh), with
-on-chain record anchoring and traceable credit issuance, transfer and retirement. Developed against problem statement SIH25038
+on-chain record anchoring and traceable credit issuance, transfer and retirement. Built for coastal blue-carbon MRV workflows
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
 Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
@@ -17,7 +17,7 @@ Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-
 | Component | Stack | Location |
 |---|---|---|
 | Backend API | Node.js (>=20), Express 4, PostgreSQL (`pg`), `ethers` v6, JWT, `bcryptjs` | [`backend/`](backend/) |
-| Database Schema | PostgreSQL SQL migrations `001`–`011` (`database/migrations/`), seeders | [`database/`](database/) |
+| Database Schema | PostgreSQL SQL migrations `001`–`012` (`database/migrations/`), seeders | [`database/`](database/) |
 | Smart Contracts | Solidity `0.8.20`, Hardhat (`BlueCarbonRegistry.sol`) | [`blockchain/`](blockchain/) |
 | Web Frontend | Vanilla ES modules SPA, hash routing (`#/verify`, etc.), CSS | [`frontend/`](frontend/) |
 | Android Field Client | Kotlin, Jetpack Compose, Room, WorkManager (emulator target `10.0.2.2:4000`) | [`android/`](android/) |
@@ -92,11 +92,11 @@ No private key or secret is stored in the repository, returned by the API, or lo
 
 ## 7. Database
 ```bash
-npm run db:migrate      # apply pending migrations (001–011, see database/migrations)
+npm run db:migrate      # apply pending migrations (001–012, see database/migrations)
 npm run db:reset        # DROP SCHEMA public and re-apply (refuses when NODE_ENV=production)
 npm run db:seed         # load the illustrative reference dataset (resets all data; needs the blockchain network)
 ```
-Migrations 004–011 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), and credit cancellation (011).
+Migrations 004–012 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), credit cancellation (011), and the supply conservation constraint (`retired + cancelled <= issued`, 012).
 Migration 003 renames provenance values, adds the durable `chain_operations` table, credit batch codes, assessment versions and file-metadata columns. The audit log is append-only (database trigger) and hash-chained.
 
 ## 8. Blockchain network and contract
@@ -141,7 +141,7 @@ npm run test:contracts           # Hardhat tests of BlueCarbonRegistry
 DB_PASSWORD=… npm run test:backend   # starts its own local network; RESETS the database named TEST_DB_NAME (default blue_carbon_mrv_test)
 ```
 The backend suite runs against real PostgreSQL and a real local EVM network: the full lifecycle, revision and rejection paths, duplicate-issuance prevention (API and contract), transfers and retirement, role and cross-organization permissions, validation, uploads, rate limiting, password policy, audit immutability and tamper detection, carbon calculation reproducibility and boundaries, public verification, pagination/search, administration, **RPC outage and recovery, failure after on-chain confirmation, idempotent retries and reconciliation, deployment validation**, and **UI workflows with accessibility and wording audits** (the real frontend bundle in jsdom).
-jsdom is not a visual browser: layout, real-device behaviour and map tile rendering are **not** covered by automated tests.
+The default `npm test` backend suite runs UI workflow checks in jsdom (not a visual browser). Real-browser checks are available via `npm run test:e2e` (requires Playwright with Chromium); real-device behaviour and live map tile rendering are **not** covered by automated tests.
 
 ## 13. Failure handling and reconciliation
 PostgreSQL and a blockchain cannot be updated atomically, so this system does not claim to. Each on-chain action is a durable **operation** (`chain_operations`) with an idempotency key and explicit states:
@@ -208,8 +208,8 @@ These screens sit on tested API endpoints (see [`V3-PROGRESS.md`](V3-PROGRESS.md
 
 Not yet built: evidence scan / IPFS / provenance detail views, an assessment screen that lists issuance blockers from the methodology rules, the browser offline queue, and a real-browser test suite.
 
-## SIH25038 status documents
-`docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` (requirement-by-requirement status with files and test evidence), `docs/SIH25038_IMPLEMENTATION_REPORT.md` (what changed, open decisions, remaining work) and `docs/SIH25038_TEST_REPORT.md` (exact commands, counts, skipped and unrun checks). The project is not claimed to be SIH-ready: methodology review, a contract-level reversal path, drone-derived evidence import and real-browser tests remain open.
+## Historical status documents
+`docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` (requirement-by-requirement status with files and test evidence), `docs/SIH25038_IMPLEMENTATION_REPORT.md` (what changed, open decisions, remaining work) and `docs/SIH25038_TEST_REPORT.md` (exact commands, counts, skipped and unrun checks). The project is not claimed to be production-ready: methodology review, a contract-level reversal path, drone-derived evidence import and full real-browser coverage remain open.
 
 ## Demonstration journey (automated)
 One automated test walks the whole workflow with distinct users and proves the wrong actor is refused at each stage: onboarding an organization and a collector, field submission with a photo, GeoJSON and species list, anchoring, independent verification, a versioned estimate with disclosed assumptions, approval, issuance (including a crash after the transaction was sent), transfer, dispute and retirement, the audit trail, and NCCR reports with CSV export. All records are labelled illustrative sample data and the estimates use placeholder parameters; this is not validated carbon accounting.

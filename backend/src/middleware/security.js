@@ -9,8 +9,8 @@ const requestId = (req, res, next) => { req.id = crypto.randomUUID(); res.set("X
 const buckets = new Map();
 function limiter(req, res, next) {
   const path = req.path;
-  const kind = path.startsWith("/auth/") ? "auth" : path === "/evidence" && req.method === "POST" ? "upload" : "api";
-  const max = kind === "auth" ? cfg.rateLimit.authMax : kind === "upload" ? cfg.rateLimit.uploadMax : cfg.rateLimit.max;
+  const kind = path.startsWith("/auth/") ? "auth" : path === "/evidence" && req.method === "POST" ? "upload" : path.startsWith("/public/") ? "public" : "api";
+  const max = kind === "auth" ? cfg.rateLimit.authMax : kind === "upload" ? cfg.rateLimit.uploadMax : kind === "public" ? cfg.rateLimit.publicMax : cfg.rateLimit.max;
   const key = `${kind}|${req.ip}`, now = Date.now();
   let b = buckets.get(key);
   if (!b || b.reset < now) { b = { n: 0, reset: now + cfg.rateLimit.windowMs }; buckets.set(key, b); }
