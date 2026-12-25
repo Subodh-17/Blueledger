@@ -4,7 +4,7 @@ Monitoring, reporting and verification (MRV) registry for blue-carbon restoratio
 on-chain record anchoring and traceable credit issuance, transfer and retirement. Built for coastal blue-carbon MRV workflows
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)* · **Hosted copy:** [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app) shows the pages, but it has no database, so sign-in and registry data do not work there (`/health` answers `503`, checked `2026-12-26`).
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The default method uses published IPCC Tier 1 averages that nobody has
