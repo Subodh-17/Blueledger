@@ -588,6 +588,85 @@ test("session: sign-out revokes JWT on server, password change preserves active 
   }
 });
 
+test("Case 12 (UI): cancel-credits sends Idempotency-Key and reuses across 503; permanent 409 clears bcr_idem slot while OPERATION_IN_PROGRESS and 401/429 keep it; toast hides details.code", async () => {
+  await login("admin@nccr.example");
+  unstub();
+  await nav("#/credits/2");
+  const cf = () => doc.querySelector("form[data-form=cancel-credits]");
+  if (!cf()) {
+    // Ensure batch 2 has an upheld dispute if earlier order varied
+    await nav("#/credits/2");
+  }
+  assert.ok(cf(), "cancel-credits form is visible for admin on upheld disputed batch");
+
+  const real = realFetch();
+  const sent = [];
+  let mode = "503";
+  w.fetch = (u, o) => {
+    const url = String(u);
+    if (/\/api\/credits\/2\/cancel$/.test(url)) {
+      sent.push(o?.headers?.["idempotency-key"]);
+      if (mode === "503") return Promise.resolve(json(503, { error: "Blockchain network unavailable. Retried automatically." }));
+      if (mode === "IN_PROGRESS") return Promise.resolve(json(409, { error: "This operation is already being processed", details: { operationId: 99, code: "OPERATION_IN_PROGRESS" } }));
+      if (mode === "429") return Promise.resolve(json(429, { error: "Too many requests" }));
+      if (mode === "401") return Promise.resolve(json(401, { error: "Session expired" }));
+      if (mode === "PERM_409") return Promise.resolve(json(409, { error: "The blockchain network rejected the transaction", details: { operationId: 99, code: "OPERATION_FAILED" } }));
+      if (mode === "PRECOND_409") return Promise.resolve(json(409, { error: "This credit batch is under dispute", details: { disputes: ["DSP-0001"], code: "PRECONDITION_FAILED" } }));
+    }
+    return real(u, o);
+  };
+
+  const submitCancel = async () => {
+    cf().elements.amount.value = "1";
+    cf().elements.reason.value = "UI cancellation idempotency check";
+    ev(cf(), "submit");
+    await sleep(300);
+    dlgBtn("ok").click();
+    await sleep(1200);
+  };
+
+  try {
+    await submitCancel(); // 503 -> keeps key
+    assert.match(sent[0] || "", /^[A-Za-z0-9_-]{8,100}$/);
+    assert.equal(idemSlots().length, 1, "503 keeps pending key slot");
+
+    mode = "IN_PROGRESS";
+    await submitCancel(); // 409 OPERATION_IN_PROGRESS -> keeps SAME key
+    assert.equal(sent[1], sent[0]);
+    assert.equal(idemSlots().length, 1, "OPERATION_IN_PROGRESS keeps pending key slot");
+
+    mode = "429";
+    await submitCancel(); // 429 -> keeps SAME key
+    assert.equal(sent[2], sent[0]);
+    assert.equal(idemSlots().length, 1, "429 keeps pending key slot");
+
+    mode = "401";
+    await submitCancel(); // 401 -> keeps SAME key
+    assert.equal(sent[3], sent[0]);
+    assert.equal(idemSlots().length, 1, "401 keeps pending key slot");
+
+    mode = "PRECOND_409";
+    await submitCancel(); // PRECONDITION_FAILED -> toast must NOT leak code: PRECONDITION_FAILED, and clears slot
+    assert.equal(sent[4], sent[0]);
+    assert.ok(!toasts().some((t) => t.includes("PRECONDITION_FAILED")), `toast leaked details.code: ${toasts().join("|")}`);
+    assert.deepEqual(idemSlots(), [], "PRECONDITION_FAILED 409 clears dead slot");
+
+    mode = "PERM_409";
+    await submitCancel(); // fresh key sent after cleared slot, then permanent 409 clears slot again!
+    assert.notEqual(sent[5], sent[0], "after permanent/precondition 409 cleared slot, next submission gets fresh key");
+    assert.deepEqual(idemSlots(), [], "OPERATION_FAILED 409 clears slot so UI is not trapped");
+
+    mode = "PASS"; // 201 real request succeeds and retires slot
+    await submitCancel();
+    assert.notEqual(sent[6], sent[5]);
+    assert.ok(toasts().some((t) => /Cancelled 1 credit/.test(t)), toasts().join("|"));
+    assert.deepEqual(idemSlots(), []);
+  } finally {
+    unstub();
+    for (const k of idemSlots()) w.sessionStorage.removeItem(k);
+  }
+});
+
 test("whole session: no script errors and no prohibited wording anywhere in the rendered interface", () => {
   assert.deepEqual(errors, []);
   assert.deepEqual(wording, []);

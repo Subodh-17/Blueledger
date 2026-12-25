@@ -1,4 +1,5 @@
 // Carbon assessment (estimates, methodology, approval) and the credit registry (batches, ownership, transfer, retirement).
+import { postIdempotent } from "../api.js";
 import * as disputesUi from "./disputes.js";
 import { RANGE_NOTE, html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
 
@@ -95,12 +96,7 @@ async function batch(ctx, id) {
     const body = kind === "transfer" ? { amount, toOrgId: Number(f.elements.toOrgId.value), fromOrgId: f.elements.fromOrgId ? holder : undefined } : { amount, reason: f.elements.reason.value, fromOrgId: f.elements.fromOrgId ? holder : undefined };
     // One key per user and distinct request, kept until it succeeds: a retry after a timeout or reload replays it instead of moving
     // credits twice, and another user signing in on this tab never picks it up. Only the user id is stored here, never a token.
-    const uid = ctx.user?.id; if (!uid) return ctx.toast("Your session has ended. Sign in again to continue.", "error");
-    const slot = `bcr_idem:${uid}:${id}:${kind}:${JSON.stringify(body)}`;
-    const key = sessionStorage.getItem(slot) || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    sessionStorage.setItem(slot, key);
-    const out = await ctx.run(e.submitter, () => ctx.api.post(`/credits/${id}/${kind}`, body, { "idempotency-key": key }));
-    sessionStorage.removeItem(slot);
+    const out = await postIdempotent(ctx, `${id}:${kind}`, `/credits/${id}/${kind}`, body, e.submitter); if (!out) return;
     ctx.toast(`${kind === "transfer" ? "Transfer" : "Retirement"} confirmed${out.tx?.blockNumber != null ? ` in block ${out.tx.blockNumber}` : ""}`); ctx.refresh();
   });
   return {

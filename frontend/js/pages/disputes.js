@@ -1,5 +1,6 @@
 // Disputes on a credit batch. Active disputes pause transfers and retirements in the registry AND freeze the batch on-chain
 // via setBatchFrozen until dismissed/withdrawn. Upheld disputes keep the freeze until credits are cancelled via cancelCredits.
+import { postIdempotent } from "../api.js";
 import { html, badge, name, num, table, empty, notice, opts, field, fmtTime } from "../util.js";
 
 const CATEGORIES = ["EVIDENCE", "DOUBLE_COUNTING", "OWNERSHIP", "CALCULATION", "OTHER"];
@@ -58,7 +59,8 @@ export async function panel(ctx, creditId, { balances = [] } = {}) {
         body: html`<p>${amount} outstanding credit(s) held by ${holder?.name || "this organization"} will be permanently cancelled on-chain and removed from circulating supply.</p>`,
       });
       if (!ok.ok) return;
-      const out = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post(`/credits/${creditId}/cancel`, { holderOrgId, amount, disputeId, reason }));
+      const out = await postIdempotent(ctx, `${creditId}:cancel`, `/credits/${creditId}/cancel`, { holderOrgId, amount, disputeId, reason }, f.querySelector("button[type=submit]"));
+      if (!out) return;
       ctx.toast(`Cancelled ${out.cancelledAmount} credit(s) on-chain`);
       ctx.refresh();
     });

@@ -1,5 +1,11 @@
 // backend/src/services/chainHandlers.js — what each durable blockchain operation submits, how to detect that it already
 // happened on-chain (probe), and how to apply its result to the registry database (finalize; always idempotent).
+//
+// probe(payload, op) returns one of:
+//   null                              effect not present (the only result that allows a submission)
+//   { status: "UNVERIFIED", reason }  effect present on-chain (e.g. reference used) but its event cannot be found
+//   { status: "FOUND", txHash }       contract state and event arguments match payload
+//   { status: "CONFLICT", reason, txHash? }  reference/state exists on-chain with incompatible arguments
 const ops = require("./chainOps");
 const chain = require("./chain");
 const audit = require("./audit");
@@ -9,14 +15,7 @@ const notify = require("./notify");
 const { hashJSON } = require("../utils/hash");
 const { ChainError } = chain;
 
-/** Transaction details for a contract event found during recovery, so a recovered operation records its transaction exactly like a normal one. */
-const txOf = async (ev) => {
-  if (!ev) return null;
-  const r = await chain.receiptFor(ev.transactionHash);
-  if (r.status === "CONFIRMED") return r;
-  if (r.status === "PENDING" || r.status === "UNKNOWN") return { txHash: ev.transactionHash, blockNumber: ev.blockNumber, blockHash: ev.blockHash }; // the contract state already proves it happened
-  return null;
-};
+const sameAddr = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
 
 const projectMeta = (p) => hashJSON({ uuid: p.uuid, code: p.code, name: p.name, ecosystem: p.ecosystem_type, areaHa: Number(p.area_hectares), startDate: String(p.start_date).slice(0, 10) });
 
@@ -30,7 +29,13 @@ function creditStatus(issued, retired, cancelled, preferred = "RETIRED") {
 // ── project registration ──
 ops.register("PROJECT_REGISTER", {
   async submit({ projectId }) { const p = await C.getProject(db, projectId); return chain.registerProject(C.projectChainId(p), projectMeta(p)); },
-  async probe({ projectId }) { const p = await C.getProject(db, projectId), id32 = C.projectChainId(p); return (await chain.getProject(id32)).exists ? { tx: await txOf((await chain.findEvents("ProjectRegistered", id32))[0]) } : null; },
+  async probe({ projectId }) {
+    const p = await C.getProject(db, projectId), id32 = C.projectChainId(p), oc = await chain.getProject(id32);
+    if (!oc.exists) return null;
+    if (oc.metadataHash !== projectMeta(p)) return { status: "CONFLICT", reason: "On-chain project metadata hash differs from payload" };
+    const ev = (await chain.findEvents("ProjectRegistered", id32))[0];
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
+  },
   async finalize(c, { projectId }, tx, op) {
     const p = await C.getProject(c, projectId, { lock: true });
     if (p.chain_registered) return { alreadyApplied: true };
@@ -51,10 +56,13 @@ ops.register("RECORD_ANCHOR", {
     throw new ChainError(`On-chain record is in state ${oc.status}; it cannot be anchored`, { permanent: true });
   },
   async probe({ recordId, revision }) {
-    const r = await C.getRecord(db, recordId), oc = await chain.getRecord(C.recordChainId(r));
-    if (!(oc.status === "ANCHORED" && oc.contentHash === r.content_hash && oc.revision === revision)) return null;
-    const evs = (await chain.findEvents("RecordAnchored", C.recordChainId(r))).filter((e) => Number(e.args.revision) === revision && e.args.contentHash === r.content_hash);
-    return { tx: await txOf(evs.at(-1)) };
+    const r = await C.getRecord(db, recordId), id32 = C.recordChainId(r), oc = await chain.getRecord(id32);
+    if (oc.status !== "ANCHORED" || oc.revision !== revision) return null;
+    if (oc.contentHash !== r.content_hash || oc.evidenceRoot !== r.evidence_root) {
+      return { status: "CONFLICT", reason: "On-chain anchored record hashes differ from registry record" };
+    }
+    const ev = (await chain.findEvents("RecordAnchored", id32)).filter((e) => Number(e.args.revision) === revision && e.args.contentHash === r.content_hash && e.args.evidenceRoot === r.evidence_root).at(-1);
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
   },
   async finalize(c, { recordId, revision }, tx, op) {
     const r = await C.getRecord(c, recordId, { lock: true });
@@ -73,11 +81,16 @@ ops.register("VERIFICATION", {
     const r = await C.getRecord(db, recordId), v = await C.loadActor(db, verifierId);
     return chain.recordVerification(C.recordChainId(r), decision, reportHash, v?.wallet_address);
   },
-  async probe({ recordId, reportHash }) {
-    const r = await C.getRecord(db, recordId), oc = await chain.getRecord(C.recordChainId(r));
-    if (!(oc.verificationHash === reportHash && oc.status !== "ANCHORED")) return null;
-    const evs = (await chain.findEvents("RecordVerified", C.recordChainId(r))).filter((e) => e.args.verificationHash === reportHash);
-    return { tx: await txOf(evs.at(-1)) };
+  async probe({ recordId, reportHash, decision, revision, verifierId }) {
+    const r = await C.getRecord(db, recordId), id32 = C.recordChainId(r), oc = await chain.getRecord(id32);
+    if (oc.status === "NONE" || oc.status === "ANCHORED") return null;
+    const v = await C.loadActor(db, verifierId);
+    const signerAddr = await (await chain.signerFor("verifier", v?.wallet_address)).getAddress();
+    if (oc.verificationHash !== reportHash || oc.status !== decision || (revision != null && oc.revision !== revision) || !sameAddr(oc.verifier, signerAddr)) {
+      return { status: "CONFLICT", reason: "On-chain verification differs from operation payload" };
+    }
+    const ev = (await chain.findEvents("RecordVerified", id32)).filter((e) => e.args.verificationHash === reportHash).at(-1);
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
   },
   async finalize(c, p, tx, op) {
     const rec = await C.getRecord(c, p.recordId, { lock: true });
@@ -106,11 +119,17 @@ ops.register("CREDIT_ISSUE", {
     const org = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [holderOrgId]), admin = await C.loadActor(db, adminId);
     return chain.issueCredits(C.recordChainId(rec), quantity, estimateHash, org.wallet_address, admin?.wallet_address);
   },
-  async probe({ calcId, estimateHash, quantity }) {
-    const calc = await C.one(db, "SELECT * FROM carbon_calculations WHERE id=$1", [calcId]), oc = await chain.getRecord(C.recordChainId(await C.getRecord(db, calc.record_id)));
-    if (!(oc.status === "CREDITED" && oc.estimateHash === estimateHash && oc.creditQuantity === quantity)) return null;
-    const rec = await C.getRecord(db, calc.record_id), evs = (await chain.findEvents("CreditsIssued", C.recordChainId(rec))).filter((e) => e.args.estimateHash === estimateHash);
-    return { tx: await txOf(evs[0]) };
+  async probe({ calcId, holderOrgId, estimateHash, quantity }) {
+    const calc = await C.one(db, "SELECT * FROM carbon_calculations WHERE id=$1", [calcId]);
+    const rec = await C.getRecord(db, calc.record_id), id32 = C.recordChainId(rec);
+    const org = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [holderOrgId]);
+    const oc = await chain.getRecord(id32);
+    if (oc.status !== "CREDITED") return null;
+    if (oc.estimateHash !== estimateHash || oc.creditQuantity !== quantity || !sameAddr(oc.creditHolder, org.wallet_address)) {
+      return { status: "CONFLICT", reason: "On-chain credit issuance holder, estimate, or quantity does not match payload" };
+    }
+    const ev = (await chain.findEvents("CreditsIssued", id32)).filter((e) => e.args.estimateHash === estimateHash && sameAddr(e.args.holder, org.wallet_address))[0];
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
   },
   async finalize(c, p, tx, op) {
     const calc = await C.one(c, "SELECT * FROM carbon_calculations WHERE id=$1 FOR UPDATE", [p.calcId]);
@@ -135,7 +154,7 @@ ops.register("CREDIT_ISSUE", {
   },
 });
 
-// ── transfer / retirement: identified on-chain by a unique reference, so recovery can prove whether the call already happened ──
+// ── transfer / retirement: identified on-chain by a unique reference, with full event argument verification ──
 const move = (kind) => ({
   async submit(p) {
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [p.creditId]), rec = await C.getRecord(db, credit.record_id);
@@ -146,11 +165,28 @@ const move = (kind) => ({
   async probe(p) {
     if (!(await chain.refUsed(p.ref))) return null;
     const ev = await chain.findRefEvent(kind === "TRANSFERRED" ? "transfer" : "retire", p.ref);
-    if (!ev) return null;
-    const r = await chain.receiptFor(ev.transactionHash);
-    if (r.status === "CONFIRMED") return { tx: r };
-    if (r.status === "PENDING" || r.status === "UNKNOWN") return { tx: { txHash: ev.transactionHash, blockNumber: ev.blockNumber, blockHash: ev.blockHash } }; // the contract state already proves it happened
-    return null;
+    if (!ev) {
+      const other = await chain.findAnyRefEvent(p.ref);
+      if (other) return { status: "CONFLICT", reason: `Reference already used for ${other.kind} instead of ${kind.toLowerCase()}`, txHash: other.event.transactionHash };
+      return { status: "UNVERIFIED", reason: "The reference is used on-chain, but no matching event was found" };
+    }
+    const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [p.creditId]), rec = await C.getRecord(db, credit.record_id);
+    const from = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [p.fromOrgId]);
+    const id32 = C.recordChainId(rec);
+    if (!sameAddr(ev.args.recordId, id32) || Number(ev.args.amount) !== Number(p.amount)) {
+      return { status: "CONFLICT", reason: "On-chain event record or amount does not match operation payload", txHash: ev.transactionHash };
+    }
+    if (kind === "TRANSFERRED") {
+      const to = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [p.toOrgId]);
+      if (!sameAddr(ev.args.from, from.wallet_address) || !sameAddr(ev.args.to, to.wallet_address)) {
+        return { status: "CONFLICT", reason: "On-chain transfer parties do not match operation payload", txHash: ev.transactionHash };
+      }
+    } else {
+      if (!sameAddr(ev.args.holder, from.wallet_address) || (p.reason != null && ev.args.reason !== p.reason)) {
+        return { status: "CONFLICT", reason: "On-chain retirement holder or reason does not match operation payload", txHash: ev.transactionHash };
+      }
+    }
+    return { status: "FOUND", txHash: ev.transactionHash };
   },
   async finalize(c, p, tx) {
     if (tx.txHash && (await C.fromPg(c, "SELECT 1 FROM credit_events WHERE tx_hash=$1", [tx.txHash])).length) return { alreadyApplied: true };
@@ -183,7 +219,12 @@ ops.register("CREDIT_RETIRE", move("RETIRED"));
 
 // ── role assignment on the contract ──
 ops.register("ROLE_CHANGE", {
-  probe: async ({ account, role, granted }) => { const r = await chain.rolesOf(account); return r[role] === granted ? { tx: null } : null; },
+  async probe({ account, role, granted }) {
+    const r = await chain.rolesOf(account);
+    if (r[role] !== granted) return null;
+    const ev = (await chain.findEvents("RoleChanged", null, account)).filter((e) => e.args.role === role && Boolean(e.args.granted) === Boolean(granted)).at(-1);
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
+  },
   submit: ({ account, role, granted }) => (role === "verifier" ? chain.setVerifier(account, granted) : chain.setRegistrar(account, granted)),
   async finalize(c, p, tx, op) {
     const actor = await C.loadActor(c, op.actor_id);
@@ -196,6 +237,9 @@ ops.register("ROLE_CHANGE", {
 // ── credit freezing & unfreezing on-chain ──
 ops.register("CREDIT_FREEZE", {
   async submit({ creditId, frozen, caseHash, adminId }) {
+    const active = Number((await db.query("SELECT COUNT(*) AS n FROM credit_disputes WHERE credit_id=$1 AND status IN ('OPEN','UNDER_REVIEW','UPHELD')", [creditId])).rows[0].n);
+    if (frozen && active === 0) throw new ChainError("Superseded before submission because no active disputes remain", { permanent: true });
+    if (!frozen && active > 0) throw new ChainError("Superseded before submission because an active dispute stands", { permanent: true });
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId]);
     const rec = await C.getRecord(db, credit.record_id);
     const actor = await C.loadActor(db, adminId);
@@ -204,15 +248,13 @@ ops.register("CREDIT_FREEZE", {
   },
   async probe({ creditId, frozen, caseHash }) {
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId]);
-    const rec = await C.getRecord(db, credit.record_id);
-    const id32 = C.recordChainId(rec);
+    const rec = await C.getRecord(db, credit.record_id), id32 = C.recordChainId(rec);
     const oc = await chain.isBatchFrozen(id32);
     if (oc !== !!frozen) return null;
-    const evs = await chain.findEvents("BatchFrozen", id32);
-    const matching = evs.filter((e) => Boolean(e.args.frozen) === !!frozen);
-    const exact = caseHash ? matching.filter((e) => e.args.caseHash === caseHash) : [];
-    const ev = (exact.length ? exact : matching).at(-1);
-    return { tx: await txOf(ev) };
+    const ev = (await chain.findEvents("BatchFrozen", id32))
+      .filter((e) => Boolean(e.args.frozen) === !!frozen && (!caseHash || sameAddr(e.args.caseHash, caseHash)))
+      .at(-1);
+    return ev ? { status: "FOUND", txHash: ev.transactionHash } : null;
   },
   async finalize(c, p, tx, op) {
     const credit = await C.one(c, "SELECT * FROM carbon_credits WHERE id=$1 FOR UPDATE", [p.creditId]);
@@ -243,10 +285,18 @@ ops.register("CREDIT_CANCEL", {
   async probe(p) {
     if (!(await chain.refUsed(p.ref))) return null;
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [p.creditId]);
-    const rec = await C.getRecord(db, credit.record_id);
-    const id32 = C.recordChainId(rec);
-    const evs = (await chain.findEvents("CreditsCancelled", id32)).filter((e) => e.args.ref === p.ref);
-    return { tx: await txOf(evs[0]) };
+    const rec = await C.getRecord(db, credit.record_id), id32 = C.recordChainId(rec);
+    const org = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [p.holderOrgId]);
+    const ev = (await chain.findEvents("CreditsCancelled", id32)).filter((e) => e.args.ref === p.ref)[0] || null;
+    if (!ev) {
+      const other = await chain.findAnyRefEvent(p.ref);
+      if (other) return { status: "CONFLICT", reason: `Reference already used for ${other.kind} or another batch instead of cancel`, txHash: other.event.transactionHash };
+      return { status: "UNVERIFIED", reason: "The reference is used on-chain, but no matching event was found" };
+    }
+    if (!sameAddr(ev.args.holder, org.wallet_address) || Number(ev.args.amount) !== Number(p.amount) || !sameAddr(ev.args.caseHash, p.caseHash)) {
+      return { status: "CONFLICT", reason: "On-chain cancellation arguments do not match operation payload", txHash: ev.transactionHash };
+    }
+    return { status: "FOUND", txHash: ev.transactionHash };
   },
   async finalize(c, p, tx, op) {
     if (p.ref && (await C.fromPg(c, "SELECT 1 FROM credit_cancellations WHERE op_ref=$1", [p.ref])).length) return { alreadyApplied: true };
