@@ -53,7 +53,7 @@ test.before(async () => {
   const bundle = await esbuild.build({ entryPoints: [path.join(__dirname, "..", "..", "frontend", "js", "app.js")], bundle: true, format: "iife", write: false });
   const dom = new JSDOM(`<!doctype html><html lang="en"><head><title>Blue Carbon Registry</title></head><body><div id="app"></div><div id="toasts"></div><div id="sr-announce"></div></body></html>`, { url: base + "/", runScripts: "outside-only", pretendToBeVisual: true });
   w = dom.window; doc = w.document;
-  w.fetch = (u, o) => fetch(new URL(u, base), o); w.scrollTo = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {}; w.CSS = { escape: (s) => String(s).replace(/["\\]/g, "\\$&") };
+  w.TextEncoder = TextEncoder; w.fetch = (u, o) => fetch(new URL(u, base), o); w.scrollTo = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {}; w.CSS = { escape: (s) => String(s).replace(/["\\]/g, "\\$&") };
   w.console.error = (...a) => errors.push(a.join(" ")); w.addEventListener("error", (e) => errors.push(e.message));
   w.eval(bundle.outputFiles[0].text); await sleep(600);
 });
@@ -72,6 +72,30 @@ test("sign-in and public verification pages render, accessible and free of prohi
   assert.deepEqual(a11y(), []);
   const again = doc.querySelector("form[data-form=verify]"); again.elements.code.value = "NOPE-1"; ev(again, "submit"); await sleep(900);
   assert.match(doc.body.textContent, /No record or credit batch was found/);
+});
+
+test("public evidence: the record can be downloaded, and a file with one changed measurement is reported as a mismatch", async () => {
+  let blob = null; w.URL.createObjectURL = (b) => { blob = b; return "blob:record"; }; w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { if (this.download) blob.saved = this.download; };
+  await nav("#/verify/MR-00001");
+  const main = () => doc.getElementById("main").textContent;
+  assert.match(main(), /Illustrative dataset/, "a sample record says so"); assert.match(main(), /Published record/); assert.match(main(), /Survival rate/); assert.match(main(), /exact position/i);
+  assert.deepEqual(a11y(), []);
+  ev(doc.querySelector("[data-action=save-record]")); await sleep(100);
+  assert.equal(blob.saved, "MR-00001-revision-1.json");
+  const saved = await new Promise((r) => { const fr = new w.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(blob); });
+  const check = async (text) => { const i = doc.getElementById("record-file"); Object.defineProperty(i, "files", { value: [new w.File([text], "record.json")], configurable: true }); ev(i, "change"); await sleep(200); return doc.getElementById("file-result").textContent; };
+  assert.match(await check(saved), /matches the hash anchored on the network/);
+  assert.equal(JSON.parse(saved).dataOrigin, "ILLUSTRATIVE");
+  const changed = JSON.parse(saved); changed.record.measurements.survival_rate_pct += 1;
+  assert.match(await check(JSON.stringify(changed)), /does not match/);
+  const rehashed = { ...changed, contentHash: "0x" + "1".repeat(64) };
+  assert.match(await check(JSON.stringify(rehashed)), /does not match/, "a hash written into the file is not trusted");
+  const root = JSON.parse(saved); root.record.recordUuid = "33333333-3333-4333-8333-333333333333";
+  assert.match(await check(JSON.stringify(root)), /different record/);
+  assert.match(await check("not json"), /not a record file/);
+  assert.match(await check("{}"), /not a record file/);
+  assert.deepEqual(a11y(), []);
 });
 
 const PLAN = {

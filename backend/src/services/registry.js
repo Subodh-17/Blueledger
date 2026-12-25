@@ -8,8 +8,9 @@ const C = require("./common");
 const DISCLAIMER = "Registry credits are recorded for traceability only. They are not accredited under any external carbon standard and carry no legal recognition. Records marked illustrative were not collected in the field.";
 
 async function publicRegistry() {
+  // Positions are rounded to about 10 km: the exact site is not public.
   const { rows: projects } = await db.query(
-    `SELECT p.code, p.name, p.ecosystem_type, p.restoration_type, p.region, p.area_hectares::float AS area_hectares, p.latitude::float AS latitude, p.longitude::float AS longitude,
+    `SELECT p.code, p.name, p.ecosystem_type, p.restoration_type, p.region, p.area_hectares::float AS area_hectares, ROUND(p.latitude, 1)::float AS latitude, ROUND(p.longitude, 1)::float AS longitude,
        p.start_date, p.status, p.verification_status, p.credit_status, p.latest_estimate_tco2e::float AS latest_estimate_tco2e, p.data_origin, o.name AS organization,
        COALESCE((SELECT SUM(amount_tonnes) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_issued,
        COALESCE((SELECT SUM(retired_tonnes) FROM carbon_credits c WHERE c.project_id=p.id),0)::float AS credits_retired,
@@ -32,10 +33,13 @@ async function verifyRecord(code) {
   const evidence = await C.fromPg(db, "SELECT * FROM evidence WHERE record_id=$1 AND superseded_at IS NULL ORDER BY id", [rec.id]);
   const recomputed = rec.content_hash ? C.contentHashOf(project, rec, evidence) : null;
   const credit = batch || (await db.query("SELECT * FROM carbon_credits WHERE record_id=$1", [rec.id])).rows[0] || null;
+  // Edits made after the last submission are not anchored, so they are not published either.
+  const contentWithheld = ["DRAFT", "NEEDS_REVISION"].includes(rec.status) ? "BEING_EDITED" : rec.report?.privateSalt ? null : "OLDER_FORMAT";
   const events = credit ? (await db.query(`SELECT e.event_type, e.amount::float AS amount, e.created_at, e.tx_hash, fo.name AS from_org, tor.name AS to_org FROM credit_events e LEFT JOIN organizations fo ON fo.id=e.from_org_id LEFT JOIN organizations tor ON tor.id=e.to_org_id WHERE e.credit_id=$1 ORDER BY e.id`, [credit.id])).rows : [];
   const out = {
-    disclaimer: DISCLAIMER, code: rec.code, project: project.code, projectName: project.name, status: rec.status, revision: rec.revision, provenance: rec.data_origin,
-    hashes: { stored: rec.content_hash, recomputed, evidenceRootStored: rec.evidence_root, evidenceRootRecomputed: evidence.length ? C.evidenceRootOf(evidence) : null },
+    disclaimer: DISCLAIMER, code: rec.code, project: project.code, projectName: project.name, status: rec.status, revision: rec.revision, provenance: project.data_origin === "ILLUSTRATIVE" ? project.data_origin : rec.data_origin, // records do not inherit the project's label
+    hashes: { stored: rec.content_hash, recomputed, evidenceRootStored: rec.evidence_root, evidenceRootRecomputed: evidence.length ? C.evidenceRootOf(evidence, rec) : null },
+    contentWithheld, content: contentWithheld ? null : { recordId: C.recordChainId(rec), record: C.recordPayload(project, rec, evidence) },
     anchorTx: rec.anchor_tx_hash, onChain: null, network: null,
     credit: credit ? { batch: credit.batch_code, quantity: Number(credit.amount_tonnes), retired: Number(credit.retired_tonnes), cancelled: Number(credit.cancelled_tonnes || 0), isFrozen: !!credit.is_frozen, status: credit.status, issuedAt: credit.issued_at, txHash: credit.tx_hash, label: credit.credit_label } : null, events,
   };

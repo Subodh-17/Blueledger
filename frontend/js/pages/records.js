@@ -46,7 +46,7 @@ export async function detail(ctx, [id]) {
   const m = r.measurements || {};
   return {
     title: html`${r.code} ${badge("record", r.status)}`, crumbs: [["Overview", "#/overview"], isField ? ["Field data", "#/field"] : ["Verification workspace", "#/review"], [r.code]],
-    lede: html`${d.project.code} — ${d.project.name} · revision ${r.revision} ${prov(r.data_origin)}`,
+    lede: html`${d.project.code} — ${d.project.name} · revision ${r.revision} ${prov(d.project.data_origin === "ILLUSTRATIVE" ? d.project.data_origin : r.data_origin)}`,
     actions: html`${isField && ["DRAFT", "NEEDS_REVISION"].includes(r.status) && r.submitted_by === ctx.user.id ? html`<a class="btn primary" href="#/field/edit/${r.id}">Edit and resubmit</a>` : ""}${isV && r.status === "SUBMITTED" ? html`<button type="button" class="primary" data-action="start">Start review</button>` : ""}${r.anchor_status === "PENDING" && ctx.can("VERIFIER", "NCCR_ADMIN") ? html`<button type="button" class="secondary" data-action="anchor">Retry on-chain anchoring</button>` : ""}`,
     body: html`${r.status === "NEEDS_REVISION" && d.verifications.length ? notice("warn", html`<strong>Revision requested:</strong> ${d.verifications.at(-1).comments}`) : ""}
       ${r.status === "REJECTED" && d.verifications.length ? notice("bad", html`<strong>Rejected:</strong> ${d.verifications.at(-1).comments}`) : ""}
