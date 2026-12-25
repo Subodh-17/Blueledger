@@ -121,7 +121,7 @@ test("Case 1: pending tx -> dropped/failed resubmission -> late mining is preven
 
 test("Case 1b: genuine FAILED op_ref row with late-mined tx is caught by consistency.check (FAILED_WITH_CHAIN_EFFECT) and reconciled by reconcile()", async () => {
   const k = key();
-  const ref = ethers.id(`transfer:${credit.id}:${k}`);
+  const ref = ethers.id(`transfer:${credit.id}:${env.users.fieldA}:${k}`);
   const dA0 = await bal(env.orgs.a), dB0 = await bal(env.orgs.buyer);
 
   ops.testHooks.fault = { point: "before_submit", times: 1 };
@@ -203,7 +203,7 @@ test("Case 5: CREDIT_CANCEL empty event list returns null (never truthy {tx:null
   const tk = key();
   const tr = await reqWithKey("fieldA", `/api/credits/${b2.cred.id}/transfer`, { toOrgId: env.orgs.buyer, amount: 1 }, tk);
   assert.equal(tr.status, 201);
-  const usedTransferRef = ethers.id(`transfer:${b2.cred.id}:${tk}`);
+  const usedTransferRef = ethers.id(`transfer:${b2.cred.id}:${env.users.fieldA}:${tk}`);
 
   const fakeKey = `cancel:${b2.cred.id}:admin:empty-${Date.now()}`;
   const ins = await db.query(
@@ -374,8 +374,8 @@ test("Case 8b: probe validates full event arguments for CREDIT_TRANSFER and CRED
   assert.equal((await reqWithKey("fieldA", `/api/credits/${bP.cred.id}/transfer`, { toOrgId: env.orgs.buyer, amount: 3 }, tk)).status, 201);
   assert.equal((await reqWithKey("fieldA", `/api/credits/${bP.cred.id}/retire`, { amount: 2, reason: "Exact retirement reason" }, rk)).status, 201);
 
-  const tRef = ethers.id(`transfer:${bP.cred.id}:${tk}`);
-  const rRef = ethers.id(`retire:${bP.cred.id}:${rk}`);
+  const tRef = ethers.id(`transfer:${bP.cred.id}:${env.users.fieldA}:${tk}`);
+  const rRef = ethers.id(`retire:${bP.cred.id}:${env.users.fieldA}:${rk}`);
   const opT = await opOf(tk);
   const opR = await opOf(rk);
 
