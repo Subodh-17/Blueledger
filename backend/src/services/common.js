@@ -59,7 +59,7 @@ const sealedRef = (e, salt) => (e.external_ref ? hashJSON({ salt, externalRef: e
 function recordPayload(project, rec, evidenceRows) {
   const salt = rec.report?.privateSalt, id = (e) => e.sha256 || e.externalRef || e.externalRefHash || "";
   const ev = evidenceRows.map((e) => ({ kind: e.kind, sha256: e.sha256 || null, ...(salt ? { externalRefHash: sealedRef(e, salt) } : { externalRef: e.external_ref || null }),
-    captureDate: e.captured_at ? new Date(e.captured_at).toISOString() : null })).sort((a, b) => id(a).localeCompare(id(b)));
+    captureDate: e.captured_at ? new Date(e.captured_at).toISOString() : null })).sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
   const sealable = { latitude: rec.latitude == null ? null : Number(rec.latitude), longitude: rec.longitude == null ? null : Number(rec.longitude), observations: rec.observations || "" };
   return {
     projectUuid: project.uuid, recordUuid: rec.uuid, revision: rec.revision, activityType: rec.activity_type,

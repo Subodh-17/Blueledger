@@ -117,7 +117,7 @@ async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
     const to = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [toOrgId], "Destination organization not found");
     if (!to.wallet_address) throw new HttpError(422, "Destination organization has no wallet address");
   }
-  const key = `${kind === "TRANSFERRED" ? "transfer" : "retire"}:${creditId}:${idempotencyKey || crypto.randomUUID()}`;
+  const key = `${kind === "TRANSFERRED" ? "transfer" : "retire"}:${creditId}:${actor.id}:${idempotencyKey || crypto.randomUUID()}`;
   const ref = require("ethers").id(key); // unique on-chain reference: the contract refuses to execute the same reference twice
   const reserve = async (client, opId) => {
     await disputes.assertNoHold(client, creditId);

@@ -28,13 +28,13 @@ async function verifyRecord(code) {
   const batch = (await db.query("SELECT * FROM carbon_credits WHERE batch_code=$1", [String(code).toUpperCase()])).rows[0];
   const rec = batch ? (await db.query("SELECT * FROM monitoring_records WHERE id=$1", [batch.record_id])).rows[0]
     : (await db.query("SELECT * FROM monitoring_records WHERE code=upper($1) OR uuid::text=lower($1)", [String(code).slice(0, 64)])).rows[0];
-  if (!rec) throw new HttpError(404, "No record or credit batch found with that identifier");
+  if (!rec || ["DRAFT", "NEEDS_REVISION"].includes(rec.status)) throw new HttpError(404, "No record or credit batch found with that identifier");
   const project = await C.getProject(db, rec.project_id);
   const evidence = await C.fromPg(db, "SELECT * FROM evidence WHERE record_id=$1 AND superseded_at IS NULL ORDER BY id", [rec.id]);
   const recomputed = rec.content_hash ? C.contentHashOf(project, rec, evidence) : null;
   const credit = batch || (await db.query("SELECT * FROM carbon_credits WHERE record_id=$1", [rec.id])).rows[0] || null;
-  // Edits made after the last submission are not anchored, so they are not published either.
-  const contentWithheld = ["DRAFT", "NEEDS_REVISION"].includes(rec.status) ? "BEING_EDITED" : rec.report?.privateSalt ? null : "OLDER_FORMAT";
+  // Records submitted before salted hashes were introduced keep their hash but are not published.
+  const contentWithheld = rec.report?.privateSalt ? null : "OLDER_FORMAT";
   const events = credit ? (await db.query(`SELECT e.event_type, e.amount::float AS amount, e.created_at, e.tx_hash, fo.name AS from_org, tor.name AS to_org FROM credit_events e LEFT JOIN organizations fo ON fo.id=e.from_org_id LEFT JOIN organizations tor ON tor.id=e.to_org_id WHERE e.credit_id=$1 ORDER BY e.id`, [credit.id])).rows : [];
   const out = {
     disclaimer: DISCLAIMER, code: rec.code, project: project.code, projectName: project.name, status: rec.status, revision: rec.revision, provenance: project.data_origin === "ILLUSTRATIVE" ? project.data_origin : rec.data_origin, // records do not inherit the project's label

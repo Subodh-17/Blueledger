@@ -143,3 +143,14 @@ test("injection attempts in search and sort parameters are inert", async () => {
   assert.equal(all.body.projects.length, 0, "LIKE wildcards in user input are escaped");
   assert.equal((await db.query("SELECT COUNT(*)::int n FROM projects")).rows[0].n, 1);
 });
+
+test("public endpoints use a dedicated rate limit bucket returning 429 with Retry-After", async () => {
+  const saved = cfg.rateLimit.publicMax; cfg.rateLimit.publicMax = 3;
+  try {
+    let last;
+    for (let i = 0; i < 6; i++) last = await fetch(`${env.base}/api/public/verify/MR-99999`);
+    assert.equal(last.status, 429);
+    assert.ok(Number(last.headers.get("retry-after")) > 0);
+    assert.equal(last.headers.get("ratelimit-limit"), "3");
+  } finally { cfg.rateLimit.publicMax = saved; }
+});
