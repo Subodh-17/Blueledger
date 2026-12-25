@@ -49,21 +49,32 @@ async function loadActor(c, id) {
 const recordChainId = (rec) => bytes32Id("record", rec.uuid);
 const projectChainId = (p) => bytes32Id("project", p.uuid);
 
-/** Hash of the immutable, submitted content of a monitoring record (what is anchored on-chain). */
+/**
+ * The immutable, submitted content of a monitoring record; its hash is what is anchored on-chain.
+ * Records submitted with a salt (`report.privateSalt`) hold only publishable values: the exact position, the note and external
+ * references go in as salted hashes, so an outsider can recompute the anchored hash without being shown them.
+ * Records submitted earlier have no salt and keep the original format, so their hashes are unchanged.
+ */
+const sealedRef = (e, salt) => (e.external_ref ? hashJSON({ salt, externalRef: e.external_ref }) : null);
 function recordPayload(project, rec, evidenceRows) {
-  const ev = evidenceRows.map((e) => ({ kind: e.kind, sha256: e.sha256 || null, externalRef: e.external_ref || null,
-    captureDate: e.captured_at ? new Date(e.captured_at).toISOString() : null })).sort((a, b) => (a.sha256 || a.externalRef || "").localeCompare(b.sha256 || b.externalRef || ""));
+  const salt = rec.report?.privateSalt, id = (e) => e.sha256 || e.externalRef || e.externalRefHash || "";
+  const ev = evidenceRows.map((e) => ({ kind: e.kind, sha256: e.sha256 || null, ...(salt ? { externalRefHash: sealedRef(e, salt) } : { externalRef: e.external_ref || null }),
+    captureDate: e.captured_at ? new Date(e.captured_at).toISOString() : null })).sort((a, b) => id(a).localeCompare(id(b)));
+  const sealable = { latitude: rec.latitude == null ? null : Number(rec.latitude), longitude: rec.longitude == null ? null : Number(rec.longitude), observations: rec.observations || "" };
   return {
     projectUuid: project.uuid, recordUuid: rec.uuid, revision: rec.revision, activityType: rec.activity_type,
     activityDate: String(rec.activity_date instanceof Date ? rec.activity_date.toISOString() : rec.activity_date).slice(0, 10),
-    latitude: rec.latitude == null ? null : Number(rec.latitude), longitude: rec.longitude == null ? null : Number(rec.longitude),
-    areaHa: Number(rec.area_ha), observations: rec.observations || "", measurements: rec.measurements, evidence: ev,
+    ...(salt ? { format: 2, privateHash: hashJSON({ salt, ...sealable }) } : sealable),
+    areaHa: Number(rec.area_ha), measurements: rec.measurements, evidence: ev,
     // Added only when a species list was submitted, so the hash of every earlier record is unchanged.
     ...(Array.isArray(rec.species_snapshot) && rec.species_snapshot.length ? { species: rec.species_snapshot } : {}),
   };
 }
 const contentHashOf = (project, rec, ev) => hashJSON(recordPayload(project, rec, ev));
-const evidenceRootOf = (ev) => ev.length ? hashJSON(ev.map((e) => e.sha256 || `ref:${e.external_ref}`).sort()) : ZERO32;
+const evidenceRootOf = (ev, rec) => {
+  const salt = rec.report?.privateSalt;
+  return ev.length ? hashJSON(ev.map((e) => e.sha256 || `ref:${salt ? sealedRef(e, salt) : e.external_ref}`).sort()) : ZERO32;
+};
 const estimateHashOf = (c) => hashJSON({ uuid: c.uuid, methodology: c.methodology_version, inputs: c.inputs, result: c.result });
 
 module.exports = { loadActor, ROLES, ZERO32, pad, haversineKm, fromPg, one, getProject, getRecord, assertProjectAccess, logChainTx,

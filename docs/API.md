@@ -61,6 +61,14 @@ After a `FAILED` or ambiguous outcome:
 
 This is a documented procedure, not a fix: the server-side safeguard is proposed separately and is not implemented.
 
+### Checking a published record yourself
+`GET /public/verify/:code` returns `content: { recordId, record }` for a submitted record, or `content: null` with `contentWithheld` (`BEING_EDITED` or `OLDER_FORMAT`). To check it without trusting this site:
+1. Write `record` as JSON with the keys of every object sorted and no spaces, encode it as UTF-8 and take its keccak-256 hash.
+2. Read `getRecord(recordId)` from the smart contract through a node you trust. Its `contentHash` must equal your hash. `recordId` is `keccak256("record:" + record.recordUuid)`.
+3. Compare the SHA-256 of any evidence file you hold with the list in `record.evidence`.
+
+`privateHash` and `externalRefHash` are salted hashes of the values that are not published. They show that those values are covered by the anchor, not what they are.
+
 ### Notes on the new endpoints
 - **GeoJSON contract:** WGS 84 longitude, latitude; Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon; optional feature properties `observedAt`, `capturedAt`, `species`, `count`, `unit`, `collector`, `sensor`. Limits (environment): `GEO_MAX_BYTES` (5 MB), `GEO_MAX_FEATURES` (5000), `GEO_MAX_VERTICES` (250000). See the header of `backend/src/services/geo.js`.
 - **Disputes are a registry control.** While a dispute is open, under review or upheld, transfers and retirements through this API return 409 and start no blockchain operation. The on-chain token is not changed.
