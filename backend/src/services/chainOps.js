@@ -462,7 +462,7 @@ async function run(type, key, payload, { actor, projectId, recordId, reserve, op
   const created = await db.tx(async (c) => {
     const ins = await c.query(
       `INSERT INTO chain_operations (idempotency_key, op_type, project_id, record_id, actor_id, payload, op_ref) VALUES ($1,$2,$3,$4,$5,$6,$7)
-       ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+       ON CONFLICT DO NOTHING RETURNING id`,
       [key, type, projectId ?? null, recordId ?? null, actor?.id ?? null, json, opRef ?? null]
     );
     if (ins.rows[0]) {
@@ -480,8 +480,14 @@ async function run(type, key, payload, { actor, projectId, recordId, reserve, op
 
   // Existing operation: inspect & claim atomically under row lock so concurrent callers cannot race FAILED->PENDING or overwrite COMPLETED.
   const action = await db.tx(async (c) => {
-    const cur = (await c.query("SELECT * FROM chain_operations WHERE idempotency_key=$1 FOR UPDATE", [key])).rows[0];
+    const cur = (await c.query(
+      "SELECT * FROM chain_operations WHERE idempotency_key=$1 OR ($2::text IS NOT NULL AND op_ref=$2) ORDER BY (idempotency_key=$1) DESC LIMIT 1 FOR UPDATE",
+      [key, opRef ?? null]
+    )).rows[0];
     if (!cur) throw new Error(`Missing chain_operation for ${key}`);
+    if (cur.idempotency_key !== key) {
+      throw new HttpError(409, "This on-chain reference is already used by a different operation", { operationId: Number(cur.id), code: "IDEMPOTENCY_CONFLICT" });
+    }
     if (cur.status === "COMPLETED") {
       if (!same(cur.payload, incoming)) {
         throw new HttpError(409, "This request identity was already used for a different completed operation", { operationId: Number(cur.id), code: "IDEMPOTENCY_CONFLICT" });
