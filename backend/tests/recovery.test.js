@@ -67,7 +67,7 @@ const transferCrash = async (point, extra) => {
 test("boundary 1 - crash BEFORE transaction submission: nothing on-chain; reconciliation submits once", async () => {
   const { op } = await transferCrash("before_submit", async (o, k) => {
     assert.equal(o.status, "PENDING"); assert.equal(o.tx_hash, null);
-    assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${k}`)), false, "no on-chain effect yet");
+    assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${env.users.fieldA}:${k}`)), false, "no on-chain effect yet");
   });
   assert.ok((await eventsOf(op.id)).includes("STORED"));
 });
@@ -75,7 +75,7 @@ test("boundary 1 - crash BEFORE transaction submission: nothing on-chain; reconc
 test("boundary 2 - crash AFTER submission but BEFORE the hash is persisted: the unique on-chain reference proves it happened, so it is never sent twice", async () => {
   const { op } = await transferCrash("after_submit_before_hash", async (o, k) => {
     assert.equal(o.status, "PENDING"); assert.equal(o.tx_hash, null, "the hash was lost in the crash");
-    assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${k}`)), true, "...yet the transfer is already on-chain");
+    assert.equal(await chain.refUsed(ethers.id(`transfer:${credit.id}:${env.users.fieldA}:${k}`)), true, "...yet the transfer is already on-chain");
   });
   const ev = await eventsOf(op.id);
   assert.ok(ev.includes("FOUND_ON_CHAIN") && !ev.includes("SUBMITTED"), "recovered from the event log without re-submission: " + ev.join(","));
