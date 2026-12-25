@@ -10,6 +10,7 @@ const defs = require("../methodology/definitions");
 const methodology = require("./methodology");
 const { like } = page;
 const C = require("./common");
+const geo = require("./geo");
 
 const ECOSYSTEMS = ["MANGROVE", "SEAGRASS", "SALT_MARSH"];
 const RESTORATION_TYPES = ["MANGROVE_PLANTATION", "HYDROLOGICAL_RESTORATION", "SEAGRASS_TRANSPLANT", "SALT_MARSH_REVEGETATION", "NATURAL_REGENERATION_PROTECTION"];
@@ -49,8 +50,14 @@ async function create(actor, body) {
   let geometry = null;
   if (body.geometry != null) {
     const g = body.geometry;
-    if (g.type !== "Polygon" || !Array.isArray(g.coordinates) || !Array.isArray(g.coordinates[0]) || g.coordinates[0].length < 4) v.errors.geometry = "must be a GeoJSON Polygon";
-    else geometry = g;
+    const problem = g.type === "Polygon" ? geo.validate(JSON.stringify({ type: g.type, coordinates: g.coordinates })).errors[0]?.message : "must be a GeoJSON Polygon";
+    if (problem) v.errors.geometry = problem;
+    else {
+      geometry = g;
+      // Tonnage is proportional to the declared area, so it may not exceed what is mapped (10% for survey and drawing error).
+      const mapped = geo.polygonHectares(g);
+      if (areaHectares > mapped * 1.1) v.errors.areaHectares = `is larger than the mapped boundary (${mapped.toFixed(1)} ha)`;
+    }
   }
   v.done();
 

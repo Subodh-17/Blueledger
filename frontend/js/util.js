@@ -12,7 +12,7 @@ export const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="
 
 // ── one terminology system ──
 const L = {
-  dispute: { OPEN: ["Open", "warn"], UNDER_REVIEW: ["Under review", "info"], UPHELD: ["Upheld: hold remains", "bad"], DISMISSED: ["Dismissed", "neutral"], WITHDRAWN: ["Withdrawn", "neutral"] },
+  dispute: { OPEN: ["Open", "warn"], UNDER_REVIEW: ["Under review", "info"], UPHELD: ["Upheld: hold remains", "bad"], DISMISSED: ["Dismissed", "neutral"], WITHDRAWN: ["Withdrawn", "neutral"], RESOLVED: ["Upheld and resolved", "neutral"] },
   origin: { ILLUSTRATIVE: ["Illustrative sample data", "warn"], USER_ENTERED: ["User-entered data", "neutral"] },
   project: { ACTIVE: ["Active", "ok"], ON_HOLD: ["On hold", "warn"], CLOSED: ["Closed", "neutral"] },
   verification: { PENDING: ["Awaiting verification", "warn"], VERIFIED: ["Verified", "ok"], REJECTED: ["Rejected", "bad"], NEEDS_REVISION: ["Revision requested", "warn"] },

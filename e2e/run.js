@@ -46,7 +46,7 @@ const waitFor = async (fn, what) => { for (let i = 0; i < 80; i++) { try { if (a
     }
     procs.push(spawn("node", ["src/index.js"], { cwd: path.join(ROOT, "backend"), env, stdio: ["ignore", "ignore", "inherit"] }));
     await waitFor(async () => (await fetch(`${BASE}/health`)).ok, "the application");
-    const spec = spawnSync("node", [path.join(__dirname, "browser.spec.js")], { cwd: ROOT, env: { ...env, NODE_PATH: [process.env.NODE_PATH, spawnSync("npm", ["root", "-g"]).stdout.toString().trim(), path.join(ROOT, "backend", "node_modules")].filter(Boolean).join(path.delimiter) }, stdio: "inherit" });
+    const spec = spawnSync("node", [path.join(__dirname, "browser.spec.js")], { cwd: ROOT, env: { ...env, NODE_PATH: [process.env.NODE_PATH, spawnSync("npm", ["root", "-g"], { shell: isWin }).stdout.toString().trim(), path.join(ROOT, "backend", "node_modules")].filter(Boolean).join(path.delimiter) }, stdio: "inherit" });
     code = spec.status ?? 1;
   } catch (e) { console.error(e.message); }
   finally { for (const p of procs) p.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }

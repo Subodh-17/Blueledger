@@ -7,6 +7,8 @@ import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -220,7 +222,7 @@ class CameraAndEvidenceInstrumentedTest {
 
         // Wait for CameraX Preview + ImageCapture to bind on emulator virtualscene camera
         composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("Capture Geotagged Photo").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Capture Geotagged Photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Queue Record for Server Sync").assertIsNotEnabled()
 
@@ -248,7 +250,7 @@ class CameraAndEvidenceInstrumentedTest {
         // 2. Tap Retake -> file on disk must be deleted and nothing queued
         composeRule.onNodeWithText("Retake").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Capture Geotagged Photo").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Capture Geotagged Photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         assertThat(capturedJpeg.exists()).isFalse()
         assertThat(runBlocking { db.evidenceDao().getEvidenceListForRecordForOwner(draftId, ownerId) }).isEmpty()

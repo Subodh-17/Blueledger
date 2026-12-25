@@ -21,6 +21,7 @@ Errors: `{ "error": string, "details"?: object, "requestId": string }` with 400 
 | POST/GET | `/credits/:id/disputes` | any with access / any with access | Raise a dispute (`category`, `reason` 10–2000 characters); list a batch's disputes with history and whether it is on hold |
 | GET | `/disputes?status=&category=&creditId=` | any (scoped) | Dispute queue |
 | POST | `/disputes/:id/start-review`, `/disputes/:id/decision` | NCCR administrator who did not raise it | Start review; decide `UPHELD` or `DISMISSED` with a reason of at least 10 characters |
+| POST | `/disputes/:id/resolve` | NCCR administrator who did not raise it | Close an `UPHELD` dispute after credits were cancelled for it (`reason`, at least 10 characters); releases the hold if no other dispute stands |
 | POST | `/disputes/:id/withdraw` | the person who raised it | Withdraw while open or under review |
 | GET/POST | `/organizations` | any / admin | List / create |
 | GET/POST/PATCH | `/users`, `/users/:id` | admin | Manage users |
@@ -72,4 +73,4 @@ The server rejects changed payloads on existing financial `op_ref` keys (`IDEMPO
 
 ### Notes on the new endpoints
 - **GeoJSON contract:** WGS 84 longitude, latitude; Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon; optional feature properties `observedAt`, `capturedAt`, `species`, `count`, `unit`, `collector`, `sensor`. Limits (environment): `GEO_MAX_BYTES` (5 MB), `GEO_MAX_FEATURES` (5000), `GEO_MAX_VERTICES` (250000). See the header of `backend/src/services/geo.js`.
-- **Disputes are a registry control.** While a dispute is open, under review or upheld, transfers and retirements through this API return 409 and start no blockchain operation. The on-chain token is not changed.
+- **Disputes are a registry control.** While a dispute is open, under review or upheld, transfers and retirements through this API return 409 and start no blockchain operation, and the batch is frozen in the contract.

@@ -328,7 +328,7 @@ echo "=== Android Field Sync Simulation Complete ==="
 
 ### 8. Release Blocker & Recommendations
 
-- **Current Repository Status:** In Increment 4, a native Android codebase was added under `android/`. **It has no photo capture yet: the camera screen is not implemented, so the app saves drafts only.** It includes Jetpack Compose UI, Room SQLite database, WorkManager background sync workers, Retrofit2/OkHttp REST client with client-side SHA-256 pre-calculation, and unit test suites.
+- **Current Repository Status:** A native Android app is in `android/`. It takes survey photos with its own camera screen, queues it offline and uploads it with the draft. It includes Jetpack Compose UI, Room SQLite database, WorkManager background sync workers, Retrofit2/OkHttp REST client with client-side SHA-256 pre-calculation, and unit test suites.
 - **Android Project Structure:**
   - `android/build.gradle` & `android/settings.gradle` (AGP 8.5.2, Kotlin 2.0.20, Compose)
   - `android/app/build.gradle` (CompileSdk 34, MinSdk 26, Room, WorkManager, Retrofit2)
@@ -336,7 +336,7 @@ echo "=== Android Field Sync Simulation Complete ==="
   - `android/app/src/main/java/org/bluecarbon/mrv/` (Core Kotlin packages: data/api, data/db, data/repository, sync, ui, util)
   - `android/app/src/test/java/org/bluecarbon/mrv/` (Unit test suites for Crypto, Models, Location)
 - **Local Development & Build Instructions:**
-  1. Open `E:\Projects\blue-carbon-registry-mrv-v3-wip\android` directly in Android Studio.
-  2. The project automatically references the local Android SDK at `C:\Users\Subodh\AppData\Local\Android\Sdk`.
+  1. Open the `android` folder in Android Studio.
+  2. Android Studio writes the SDK location to `android/local.properties`; on the command line set `ANDROID_HOME`.
   3. Run unit tests via Gradle: `./gradlew test` (or in Android Studio: Right-click `app/src/test` -> Run Tests).
   4. Build APK: `./gradlew assembleDebug`.

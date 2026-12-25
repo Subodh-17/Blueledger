@@ -10,6 +10,7 @@
     "db:migrate": "node database/migrate.js",
     "db:reset": "node database/migrate.js --reset",
     "db:seed": "node database/seed.js",
+    "admin:create": "node database/create-admin.js",
     "start": "npm --prefix backend start",
     "frontend:check": "node scripts/check-frontend.js",
     "test:contracts": "npm --prefix blockchain test",

@@ -1,7 +1,18 @@
 # Changelog
 
+## Unreleased — quality pass
+- Fixed (Android): updating from the published version 2 of the app stopped it from opening, with unsent surveys still in its database. The upgrade now handles both layouts of version 2.
+- Fixed: a project's declared area may no longer exceed its mapped boundary (10% tolerance). Tonnage is proportional to this area. Boundaries that cross themselves are refused.
+- Fixed: after a partial cancellation for an upheld dispute, the remaining credits stayed frozen for ever. An administrator can now resolve the dispute (migration 013).
+- Fixed: the server kept running after a failed start-up migration; it now stops.
+- Fixed: the CI secret scan could never fail. Docker Compose no longer has a published default `JWT_SECRET`.
+- Fixed: pages scrolled sideways on phones.
+- Added `npm run admin:create` for the first administrator of a new installation.
+- The frontend check no longer forbids the words "demo" and "prototype" in the interface.
+- Earlier progress and release reports moved to `docs/history/`.
+
 ## Unreleased — honest evidence and uncertainty
-- Fixed: the Android app wrote a placeholder image as a "geotagged photo", with fixed coordinates when no location was available. It no longer creates evidence; photo capture is not implemented. The survey form no longer starts with invented numbers.
+- Fixed: the Android app wrote a placeholder image as a "geotagged photo", with fixed coordinates when no location was available. It no longer creates evidence. (Photo capture was added afterwards.) The survey form no longer starts with invented numbers.
 - Every page that shows a tonnage says it uses general average rates and is not carbon measured at the site. Parameter tables show the published site range beside the confidence interval.
 - Fixed: the officer's approval and issuance tasks open the page that has those buttons.
 - Kubo and ClamAV tests name the engine they really used (installed service or emulator). Methodology, security and hosting documents corrected.
@@ -12,7 +23,7 @@
 - Added disputes on credit batches with a registry hold on transfer and retirement and an append-only history (does not change the on-chain token). Migration 010.
 - Proposed (not adopted, not wired in) a cancellation contract with tests: `docs/SIH25038_CREDIT_CANCELLATION_PROPOSAL.md`. `BlueCarbonRegistry.sol` is unchanged.
 - Fixed: recovered chain operations (anchoring, verification, issuance, project registration) completed without a transaction hash; the router let a slower page overwrite the current one; two accessibility defects (bell label, map role); the reports page retry.
-- Tests: backend 194 (188 pass, 6 skipped for missing Kubo and ClamAV), contracts 37, real-browser run 58 of 58 (`npm run test:e2e`). See `docs/SIH25038_INCREMENT_2_TEST_REPORT.md`.
+- Tests: backend 194 (188 pass, 6 skipped for missing Kubo and ClamAV), contracts 37, real-browser run 58 of 58 (`npm run test:e2e`). See `docs/history/SIH25038_INCREMENT_2_TEST_REPORT.md`.
 
 ## Unreleased — verification and first fixes after the frontend pass
 - Ran the previously unrun suites on disposable services: baseline 129 tests, 119 pass, 4 fail, 6 skipped; now 137 tests, 131 pass, 0 fail, 6 skipped (Kubo and ClamAV tests need those services). Contract suite: 26 passing.
