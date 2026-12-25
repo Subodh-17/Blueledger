@@ -21,6 +21,8 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val securityNotice by authRepo.securityNotice.collectAsState()
+    val secureAvailable = authRepo.isSecureStorageAvailable
     val scope = rememberCoroutineScope()
 
     Surface(
@@ -70,9 +72,10 @@ fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    if (errorMessage != null) {
+                    val bannerMessage = errorMessage ?: securityNotice
+                    if (bannerMessage != null) {
                         Text(
-                            text = errorMessage!!,
+                            text = bannerMessage,
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(bottom = 12.dp)
@@ -98,7 +101,7 @@ fun LoginScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isLoading
+                        enabled = !isLoading && secureAvailable
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
