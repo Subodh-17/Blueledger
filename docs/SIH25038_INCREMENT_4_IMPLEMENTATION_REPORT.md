@@ -44,7 +44,7 @@ To satisfy the mobile field data collection requirement without relying on web b
     - `LoginScreen.kt`: Official email & password authentication.
     - `ProjectListScreen.kt`: Assigned projects with ecosystem tags and cache indicators.
     - `RecordCreateScreen.kt`: Plot survey form (area, canopy cover %, seedling count, activity date).
-    - `EvidenceCaptureScreen.kt`: Photo capture with live GPS overlay and cryptographic hash fingerprinting.
+    - `EvidenceCaptureScreen.kt`: *(corrected 2026-12-25)* this screen never took photos. It wrote a placeholder image; that code has been removed and photo capture is not implemented.
     - `SyncStatusScreen.kt`: Offline queue status and manual "Sync Now" trigger.
   - **Build & Test Verification (INC4-007):**
     - `./gradlew.bat test`: Executed with **16 passing unit tests (8 debug, 8 release, 100% pass)** in 6m 5s.

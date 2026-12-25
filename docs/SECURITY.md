@@ -16,7 +16,7 @@ No external security audit has been performed. This document lists what is imple
 
 ## Known gaps
 * Rate limiting and login throttling are in memory and per process.
-* Evidence is not virus-scanned or encrypted at rest.
+* Virus scanning needs a ClamAV service (`MALWARE_SCAN`), and encryption at rest is off unless `EVIDENCE_ENCRYPTION` is set. Without them, files are stored unscanned or unencrypted. Automated tests use a ClamAV emulator when ClamAV is not installed.
 * Signing is custodial (see README limitations); the audit hash chain is not anchored on-chain.
 * No multi-factor authentication, no password-reset flow, no token revocation list (deactivating the user revokes access).
 * Only automated tests and static review were performed; no penetration test.

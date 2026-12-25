@@ -1,4 +1,4 @@
-// IPFS: pin + verify against a REAL Kubo node (when available), bounded retries, truthful status during outages, content-mismatch detection.
+// IPFS: pin + verify against a Kubo node when installed, otherwise an in-process emulator, bounded retries, truthful status during outages, content-mismatch detection.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
@@ -52,7 +52,7 @@ test("with no provider configured nothing is ever reported as pinned", async () 
   assert.deepEqual(await ipfs.processPending({ force: true }), { processed: 0 });
 });
 
-test("REAL Kubo node: the file is pinned, read back by CID, hash-verified and only then reported as pinned", { skip: !KUBO && "kubo binary not available" }, async () => {
+test(`${kubo.engine()}: the file is pinned, read back by CID, hash-verified and only then reported as pinned`, { skip: !KUBO && "kubo binary not available" }, async () => {
   configure();
   const buf = png("ipfs-round-trip");
   const e = await up(buf);
@@ -68,7 +68,7 @@ test("REAL Kubo node: the file is pinned, read back by CID, hash-verified and on
   assert.equal(await ipfs.fetchHash(r.ipfs_cid), r.stored_sha256);
 });
 
-test("REAL Kubo node with encryption at rest: the ciphertext is what gets pinned and verified", { skip: !KUBO && "kubo binary not available" }, async () => {
+test(`${kubo.engine()} with encryption at rest: the ciphertext is what gets pinned and verified`, { skip: !KUBO && "kubo binary not available" }, async () => {
   configure(); cfg.encryption.mode = "required"; cfg.encryption.current = cryptoSvc.generateKey("ipfs-k1");
   try {
     const e = await up(png("pinned-ciphertext-check"));
@@ -81,7 +81,7 @@ test("REAL Kubo node with encryption at rest: the ciphertext is what gets pinned
   } finally { cfg.encryption.mode = "off"; cfg.encryption.current = undefined; }
 });
 
-test("REAL Kubo outage: status is UNAVAILABLE with a future retry time (never pinned), and the item recovers when the node returns", { skip: !KUBO && "kubo binary not available" }, async () => {
+test(`${kubo.engine()} outage: status is UNAVAILABLE with a future retry time (never pinned), and the item recovers when the node returns`, { skip: !KUBO && "kubo binary not available" }, async () => {
   configure();
   await node.stop();
   const e = await up(png("outage"));

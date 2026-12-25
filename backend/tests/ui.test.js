@@ -90,6 +90,8 @@ for (const [email, spec] of Object.entries(PLAN)) {
       await nav(p);
       assert.equal(doc.querySelector("#main .notice.bad"), null, `${p}: ${doc.querySelector("#main .notice.bad")?.textContent}`);
       assert.deepEqual(a11y(), [], p);
+      const text = doc.querySelector("#main").textContent;
+      if (/\d[\d,.]* tCO₂e|\(tCO₂e\)/.test(text)) assert.match(text, /not carbon measured at this site/, `${p} shows a tonnage without saying what it is based on`);
       assert.ok(doc.querySelector("#main h1").textContent.trim().length > 0, p);
     }
     for (const p of spec.blocked) { await nav(p); assert.match(doc.querySelector("#main").textContent, /not available/i, `${p} is not available to this role`); }
@@ -97,7 +99,10 @@ for (const [email, spec] of Object.entries(PLAN)) {
 }
 
 test("approve an assessment and issue credits through the interface (with confirmation dialogs)", async () => {
-  await login("admin@nccr.example"); await nav("#/assessments");
+  await login("admin@nccr.example"); await nav("#/overview");
+  const task = [...doc.querySelectorAll("#main a")].find((a) => a.textContent === "Carbon assessments awaiting approval");
+  assert.equal(task?.getAttribute("href"), "#/assessments?approval=PENDING", "the task opens the page that has the approve button");
+  await nav("#/assessments");
   const before = Number((await db.query("SELECT COUNT(*) AS n FROM carbon_credits")).rows[0].n);
   // The seed also holds a pending assessment under the unreviewed IPCC method that is correctly blocked; approve an unblocked one here.
   const open = [...doc.querySelectorAll("button[data-action=approve][data-d=APPROVED]")].find((b) => b.dataset.q !== "0");

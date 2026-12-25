@@ -39,12 +39,12 @@ fun RecordCreateScreen(
 
     var activityType by remember { mutableStateOf("MONITORING_SURVEY") }
     var activityDate by remember { mutableStateOf(today) }
-    var areaHaText by remember { mutableStateOf("10.0") }
+    var areaHaText by remember { mutableStateOf("") }
     var ecosystemType by remember { mutableStateOf("MANGROVE") }
     var latitudeText by remember { mutableStateOf("") }
     var longitudeText by remember { mutableStateOf("") }
-    var canopyCoverText by remember { mutableStateOf("45.0") }
-    var seedlingsText by remember { mutableStateOf("5000") }
+    var canopyCoverText by remember { mutableStateOf("") }
+    var seedlingsText by remember { mutableStateOf("") }
     var observations by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -134,7 +134,7 @@ fun RecordCreateScreen(
             OutlinedTextField(
                 value = seedlingsText,
                 onValueChange = { seedlingsText = it },
-                label = { Text("Seedlings Planted / Density Count") },
+                label = { Text("Seedlings planted (optional)") },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -157,7 +157,7 @@ fun RecordCreateScreen(
                 onClick = {
                     val area = areaHaText.toDoubleOrNull()
                     val canopy = canopyCoverText.toDoubleOrNull()
-                    val seedlings = seedlingsText.toIntOrNull()
+                    val seedlings = seedlingsText.trim().toIntOrNull()
                     val lat = latitudeText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
                     val lon = longitudeText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
 
@@ -167,6 +167,10 @@ fun RecordCreateScreen(
                     }
                     if (canopy == null || canopy !in 0.0..100.0) {
                         errorMessage = "Canopy cover must be between 0% and 100%"
+                        return@Button
+                    }
+                    if (seedlingsText.isNotBlank() && (seedlings == null || seedlings < 0)) {
+                        errorMessage = "Seedlings planted must be a whole number, or left empty"
                         return@Button
                     }
                     if (latitudeText.isNotBlank() && (lat == null || lat !in -90.0..90.0)) {
@@ -183,7 +187,7 @@ fun RecordCreateScreen(
                         val measurements = mutableMapOf<String, Any>(
                             "canopy_cover_pct" to canopy
                         )
-                        if (seedlings != null && seedlings >= 0) {
+                        if (seedlings != null) {
                             measurements["seedlings_planted"] = seedlings
                         }
 
@@ -208,7 +212,7 @@ fun RecordCreateScreen(
             ) {
                 Icon(Icons.Default.CameraAlt, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Save Draft & Attach Evidence")
+                Text("Save Draft")
             }
         }
     }
