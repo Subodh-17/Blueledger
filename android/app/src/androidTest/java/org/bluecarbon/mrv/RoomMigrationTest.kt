@@ -200,6 +200,41 @@ class RoomMigrationTest {
     }
 
     @Test
+    fun migrate2To3_fromThePublishedVersion2_keepsRecordsPhotosAndGpsAccuracy() = runBlocking<Unit> {
+        // The published build's version 2: its own MIGRATION_1_2 added locationAccuracyM, not accuracyMeters.
+        val v2 = createVersion1Database()
+        v2.execSQL("ALTER TABLE local_records ADD COLUMN activityType TEXT NOT NULL DEFAULT 'MONITORING_SURVEY'")
+        v2.execSQL("ALTER TABLE local_records ADD COLUMN latitude REAL")
+        v2.execSQL("ALTER TABLE local_records ADD COLUMN longitude REAL")
+        v2.execSQL("ALTER TABLE local_records ADD COLUMN locationAccuracyM REAL")
+        v2.execSQL("INSERT INTO local_projects VALUES ('10', 'BCP-0010', 'Godavari Delta', 'MANGROVE', 'TROPICAL_WET', NULL, 'ACTIVE', 1700000000)")
+        v2.execSQL(
+            "INSERT INTO local_records VALUES ('loc-pub-1', NULL, '10', 'BCP-0010', '2026-10-01', 12.5, 'MANGROVE', 'IPCC-WS2013-T1-v1', '{}', 'unsent', 'SYNC_PENDING', 1000, 1001, 'PLANTING', 16.9, 82.2, 4.5)"
+        )
+        v2.execSQL(
+            "INSERT INTO local_evidence_queue VALUES ('ev-pub-1', 'loc-pub-1', '/tmp/p.jpg', 'p.jpg', 'image/jpeg', 'abc123', 'FIELD_PHOTO', 16.9, 82.2, 4.5, '2026-10-01', 'PENDING_UPLOAD', NULL, NULL, NULL, 0, NULL, 2500)"
+        )
+        v2.version = 2
+        v2.close()
+
+        val v3 = Room.databaseBuilder(context, AppDatabase::class.java, dbV1Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val r = v3.recordDao().getRecordById("loc-pub-1")!!
+            assertThat(r.accuracyMeters).isEqualTo(4.5f)
+            assertThat(r.activityType).isEqualTo("PLANTING")
+            assertThat(r.latitude).isEqualTo(16.9)
+            assertThat(r.notes).isEqualTo("unsent")
+            assertThat(r.clientRef).isEqualTo("andr_locpub1")
+            assertThat(v3.evidenceDao().getEvidenceListForRecord("loc-pub-1").map { it.id }).containsExactly("ev-pub-1")
+        } finally {
+            v3.close()
+        }
+    }
+
+    @Test
     fun migrate2To3_usingExportedSchema_preservesDataAndAddsOwnershipColumns() {
         helper.createDatabase(dbV2Name, 2).apply {
             execSQL(

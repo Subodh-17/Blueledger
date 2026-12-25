@@ -345,6 +345,7 @@ router.get("/credits/:id/disputes", ...auth, wrap(async (req, res) => res.json(a
 router.get("/disputes", ...auth, wrap(async (req, res) => res.json(await disputes.list(req.user, req.query))));
 router.post("/disputes/:id/start-review", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.startReview(req.user, intParam(req.params.id)))));
 router.post("/disputes/:id/decision", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.decide(req.user, intParam(req.params.id), req.body || {}))));
+router.post("/disputes/:id/resolve", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.resolve(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/disputes/:id/withdraw", ...auth, wrap(async (req, res) => res.json(await disputes.withdraw(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/credits/:id/transfer", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "TRANSFERRED", req.body || {}, idemKey(req)))));
 router.post("/credits/:id/retire", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "RETIRED", req.body || {}, idemKey(req)))));

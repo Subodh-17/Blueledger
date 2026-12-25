@@ -17,7 +17,7 @@ const C = require("./common");
 
 const CATEGORIES = ["EVIDENCE", "DOUBLE_COUNTING", "OWNERSHIP", "CALCULATION", "OTHER"];
 const HOLD_STATUSES = ["OPEN", "UNDER_REVIEW", "UPHELD"];
-const NOTE = "Transfers and retirements are paused in the registry and the credit batch is frozen on-chain while any dispute stands. Upheld disputes keep the hold and on-chain freeze until credits are cancelled or resolved.";
+const NOTE = "Transfers and retirements are paused in the registry and the credit batch is frozen on-chain while any dispute stands. Upheld disputes keep the hold and on-chain freeze until the affected credits are cancelled and an administrator resolves the dispute.";
 
 const caseHashOf = (creditId, disputeId, tag) =>
   "0x" + crypto.createHash("sha256").update(`dispute:${creditId}:${disputeId}:${tag}`).digest("hex");
@@ -81,7 +81,7 @@ async function transition(actor, id, { from, to, type, note, requireAdmin = true
     if (raiserOnly && d.raised_by !== actor.id) throw new HttpError(403, "Only the person who raised the dispute can withdraw it");
     if (notRaiser && d.raised_by === actor.id) throw new HttpError(403, "A dispute cannot be reviewed or decided by the person who raised it");
     if (!from.includes(d.status)) throw new HttpError(409, `Dispute ${d.code} is ${d.status}; this action needs it to be ${from.join(" or ")}`);
-    const upd = (await c.query("UPDATE credit_disputes SET status=$1::varchar, reviewer_id=COALESCE($2::integer, reviewer_id), resolution_note=COALESCE($3::text, resolution_note), resolved_at=CASE WHEN $1::varchar IN ('UPHELD','DISMISSED','WITHDRAWN') THEN NOW() ELSE resolved_at END, updated_at=NOW() WHERE id=$4 RETURNING *",
+    const upd = (await c.query("UPDATE credit_disputes SET status=$1::varchar, reviewer_id=COALESCE($2::integer, reviewer_id), resolution_note=COALESCE($3::text, resolution_note), resolved_at=CASE WHEN $1::varchar IN ('UPHELD','DISMISSED','WITHDRAWN','RESOLVED') THEN NOW() ELSE resolved_at END, updated_at=NOW() WHERE id=$4 RETURNING *",
       [to, to === "WITHDRAWN" ? null : actor.id, type === "REVIEW_STARTED" ? null : note, id])).rows[0];
     upd.project_id = credit.project_id;
     await event(c, upd, type, d.status, to, actor, note);
@@ -115,6 +115,20 @@ async function decide(actor, id, body) {
   };
 }
 
+/** Close an upheld dispute after its credits were cancelled, so the unaffected rest of the batch can move again. */
+async function resolve(actor, id, body) {
+  const v = validator();
+  const reason = v.str(body, "reason", { min: 10, max: 2000 });
+  v.done();
+  const d = await load(db, id);
+  if (d.status === "UPHELD" && !(await db.query("SELECT 1 FROM credit_cancellations WHERE dispute_id=$1 LIMIT 1", [id])).rows.length) {
+    throw new HttpError(409, `Dispute ${d.code} was upheld, so the affected credits must be cancelled before it can be resolved`, { code: "PRECONDITION_FAILED" });
+  }
+  const out = await transition(actor, id, { from: ["UPHELD"], to: "RESOLVED", type: "RESOLVED", note: reason.trim(), notRaiser: true });
+  const freeze = (await countActive(db, d.credit_id)) === 0 ? await syncFreeze(actor, d.credit_id, id, false, "resolve") : null;
+  return { ...out, ...(freeze ? { onchainFrozen: !freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}) };
+}
+
 async function withdraw(actor, id, body = {}) {
   const note = body.reason ? String(body.reason).slice(0, 2000) : "Withdrawn by the person who raised it";
   const out = await transition(actor, id, { from: ["OPEN", "UNDER_REVIEW"], to: "WITHDRAWN", type: "WITHDRAWN", note, requireAdmin: false, raiserOnly: true });
@@ -136,7 +150,7 @@ async function visibleTo(actor, rows) { const out = []; for (const d of rows) if
 async function list(actor, query = {}) {
   const where = [], params = [];
   if (CATEGORIES.includes(query.category)) { params.push(query.category); where.push(`d.category=$${params.length}`); }
-  if (["OPEN", "UNDER_REVIEW", "UPHELD", "DISMISSED", "WITHDRAWN"].includes(query.status)) { params.push(query.status); where.push(`d.status=$${params.length}`); }
+  if (["OPEN", "UNDER_REVIEW", "UPHELD", "DISMISSED", "WITHDRAWN", "RESOLVED"].includes(query.status)) { params.push(query.status); where.push(`d.status=$${params.length}`); }
   if (query.creditId) { params.push(Number(query.creditId) || 0); where.push(`d.credit_id=$${params.length}`); }
   const rows = (await db.query(`SELECT ${COLS}, c.holder_org_id, c.project_id ${FROM} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY d.id DESC LIMIT 200`, params)).rows;
   return { disputes: await visibleTo(actor, rows), note: NOTE };
@@ -155,4 +169,4 @@ async function assertNoHold(c, creditId) {
 }
 const countActive = async (c, creditId) => Number((await c.query("SELECT COUNT(*) AS n FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2)", [creditId, HOLD_STATUSES])).rows[0].n);
 
-module.exports = { raise, startReview, decide, withdraw, list, forCredit, assertNoHold, countActive, CATEGORIES, HOLD_STATUSES, NOTE };
+module.exports = { raise, startReview, decide, resolve, withdraw, list, forCredit, assertNoHold, countActive, CATEGORIES, HOLD_STATUSES, NOTE };

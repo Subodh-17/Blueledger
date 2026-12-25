@@ -33,7 +33,7 @@ services:
       DB_NAME: ${DB_NAME:-blue_carbon_mrv}
       DB_USER: ${DB_USER:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-devpassword}
-      JWT_SECRET: ${JWT_SECRET:-dev-compose-jwt-secret-change-before-prod-32chars}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to a random value of at least 32 characters}
       CHAIN_MODE: ${CHAIN_MODE:-keys}
       EXPECTED_CHAIN_ID: ${EXPECTED_CHAIN_ID:-31337}
       UPLOAD_DIR: /app/uploads
