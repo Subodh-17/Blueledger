@@ -21,7 +21,7 @@
                       |  - Edge-cached static SPA                |
                       |  - 100 GB/mo bandwidth                   |
                       |  - Rewrites /api/* to Render backend     |
-                      |  - Canonical: blueledger-sigma.vercel.app|
+                      |  - Canonical: blueledger-nine.vercel.app |
                       +------------------------------------------+
                                            |
                                            | HTTPS / Edge Reverse Proxy
@@ -69,7 +69,7 @@
 
 ### A. Backend Cold Starts (Render Free Tier)
 - **Behavior:** If no HTTP requests are sent to `blueledger-backend` for 15 minutes, Render places the container in a dormant state to conserve compute.
-- **Impact:** The first request to `https://blueledger-sigma.vercel.app` after 15 minutes of inactivity will experience a 30 to 50-second latency while Render spins up the Node.js container.
+- **Impact:** The first request to `https://blueledger-nine.vercel.app` after 15 minutes of inactivity will experience a 30 to 50-second latency while Render spins up the Node.js container.
 - **Handling:** Subsequent requests respond in normal millisecond latency (< 100 ms).
 - **Tip for Demo/Presentation:** Visit the website or send a `curl https://<your-render-url>/health` 1 minute prior to presenting so the container is already warm.
 
@@ -155,7 +155,7 @@ Once your Render Web Service finishes building:
      "destination": "https://<your-render-domain>/api/:path*"
    }
    ```
-   Or immediately test directly in the browser without redeployment by executing in DevTools console on [blueledger-sigma.vercel.app](https://blueledger-sigma.vercel.app):
+   Or immediately test directly in the browser without redeployment by executing in DevTools console on [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app):
    ```javascript
    localStorage.setItem("API_BASE", "https://<your-render-domain>");
    location.reload();
