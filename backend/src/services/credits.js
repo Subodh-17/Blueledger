@@ -4,13 +4,14 @@ const db = require("../db");
 const audit = require("./audit");
 const chain = require("./chain");
 const ops = require("./chainOps");
-require("./chainHandlers");
+const { moves } = require("./chainHandlers");
 const crypto = require("crypto");
 const page = require("../utils/page");
 const carbon = require("./carbon");
 const methodology = require("./methodology");
 const notify = require("./notify");
 const { HttpError, validator } = require("../utils/http");
+const { canonical } = require("../utils/hash");
 const C = require("./common");
 
 async function calculate(actor, recordId) {
@@ -21,14 +22,20 @@ async function calculate(actor, recordId) {
     const project = await C.getProject(c, rec.project_id, { lock: true });
     const version = project.methodology_version || (project.data_origin === "ILLUSTRATIVE" ? carbon.definitions.DEFAULT_ILLUSTRATIVE : carbon.definitions.DEFAULT_REAL);
     // The assessed period starts where the previous (non-rejected) assessment of the project ended, so no period is counted twice.
-    const prev = (await c.query(`SELECT * FROM carbon_calculations WHERE project_id=$1 AND record_id<>$2 AND is_current AND approval_status<>'REJECTED' ORDER BY period_end DESC LIMIT 1`, [project.id, recordId])).rows[0];
+    // A period whose canopy was too thin for any removals also ends there when it is rejected: a later good survey must not credit it.
+    const history = (await c.query(`SELECT * FROM carbon_calculations WHERE project_id=$1 AND record_id<>$2 AND is_current AND (approval_status<>'REJECTED' OR inputs->>'canopyGatePassed'='false') ORDER BY period_end`, [project.id, recordId])).rows;
+    const prev = history.at(-1);
     const period = { start: prev ? prev.period_end : project.start_date, end: rec.activity_date };
-    const previous = prev ? { cumulative: { biomassTcPerHa: prev.result?.perHectare?.biomassTcCumulative || 0, soilTcPerHa: prev.result?.perHectare?.soilTcCumulative || 0 } } : null;
+    // Otherwise a good survey would also credit the months in which an earlier one found too little canopy.
+    const skipped = (await c.query(`SELECT code FROM monitoring_records r WHERE project_id=$1 AND status='VERIFIED' AND activity_date > $2 AND activity_date < $3
+      AND NOT EXISTS (SELECT 1 FROM carbon_calculations k WHERE k.record_id=r.id AND k.is_current) ORDER BY activity_date LIMIT 1`, [project.id, period.start, period.end])).rows[0];
+    if (skipped) throw new HttpError(409, `Assess the earlier verified record ${skipped.code} first; assessments must follow the order of the surveys`);
     const acc = await methodology.acceptedByKind(project.id, c);
-    const est = carbon.estimate(version, { project: { ...project, bufferPercent: acc.NON_PERMANENCE_RISK?.buffer_percent ?? null }, record: rec, period, previous });
+    const previous = prev ? { cumulative: { biomassTcPerHa: prev.result?.perHectare?.biomassTcCumulative || 0, soilTcPerHa: prev.result?.perHectare?.soilTcCumulative || 0 }, baselineShortfallTCO2e: carbon.baselineOwed(history, acc.BASELINE?.baseline_tco2e_ha_yr) } : null;
+    const est = carbon.estimate(version, { project: { ...project, bufferPercent: acc.NON_PERMANENCE_RISK?.buffer_percent ?? null, baselineTco2eHaYr: acc.BASELINE?.baseline_tco2e_ha_yr ?? null, leakagePercent: acc.LEAKAGE?.leakage_percent ?? null }, record: rec, period, previous });
     await c.query("UPDATE carbon_calculations SET is_current=FALSE, superseded_at=NOW() WHERE record_id=$1 AND is_current", [recordId]);
     const no = Number((await c.query("SELECT COUNT(*) AS n FROM carbon_calculations WHERE record_id=$1", [recordId])).rows[0].n) + 1;
-    const pseudo = { methodology_version: est.methodologyVersion, methodology_hash: est.methodologyHash, buffer_percent: est.result.bufferPercent, eligible_credits: est.estimate.eligible };
+    const pseudo = { methodology_version: est.methodologyVersion, methodology_hash: est.methodologyHash, buffer_percent: est.result.bufferPercent, inputs: est.inputs, eligible_credits: est.estimate.eligible };
     const iss = await methodology.issuability(pseudo, project, c);
     const blockers = [...est.blockers, ...iss.blockers.filter((b) => !est.blockers.some((x) => x.code === b.code))];
     const { rows } = await c.query(
@@ -100,36 +107,134 @@ async function availableBalance(client, creditId, orgId) {
   return { balance: bal.b, reserved, available: bal.b - reserved };
 }
 
-async function moveCredits(actor, creditId, kind, body, idempotencyKey) {
+const insufficient = (a) => new HttpError(409, `Insufficient available balance (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`, { code: "PRECONDITION_FAILED" });
+const OP_TYPE = { TRANSFERRED: "CREDIT_TRANSFER", RETIRED: "CREDIT_RETIRE" };
+const moved = (creditId, kind, amount, out) => ({ creditId, event: kind, amount, tx: out.tx?.txHash ? { txHash: out.tx.txHash, blockNumber: out.tx.blockNumber } : null });
+
+/** What the holder has to sign, or { txHash } when this movement is already on-chain. An open request for the same movement is reused, so it can never be executed twice. */
+async function requestSignature(kind, key, p) {
+  if (key && String(key).length > 200) throw new HttpError(400, "Idempotency-Key must be 200 characters or fewer.");
+  const same = ({ ref: _ref, ...rest }) => rest;
+  const known = (await db.query("SELECT * FROM wallet_requests WHERE ref=$1 OR idempotency_key=$2 OR (recorded_at IS NULL AND kind=$3 AND actor_id=$4 AND payload - 'ref' = $5::jsonb) ORDER BY (ref=$1) DESC, (idempotency_key=$2) DESC, created_at LIMIT 1",
+    [p.ref, key, kind, p.actorId, JSON.stringify(same(p))])).rows[0];
+  if (known && canonical(same(known.payload)) !== canonical(same(p))) throw new HttpError(409, "This request identity was already used for a different movement", { code: "IDEMPOTENCY_CONFLICT" });
+  const wallet = await moves.prepare(kind, known ? known.payload : p);
+  if (wallet.txHash) return wallet;
+  await disputes.assertNoHold(db, p.creditId);
+  const a = await availableBalance(db, p.creditId, p.fromOrgId);
+  // Credits already reserved for this very request are its own: the holder may have to sign again after the network dropped the first transaction.
+  const own = known ? Number((await db.query("SELECT COALESCE(SUM(r.amount),0) AS n FROM credit_reservations r JOIN chain_operations o ON o.id=r.op_id WHERE o.op_ref=$1 AND r.status='ACTIVE'", [known.ref])).rows[0].n) : 0;
+  if (a.available + own < p.amount) throw insufficient(a);
+  if (!known) {
+    const ins = await db.query("INSERT INTO wallet_requests (ref, idempotency_key, kind, credit_id, actor_id, payload) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING ref", [p.ref, key, kind, p.creditId, p.actorId, JSON.stringify(p)]);
+    if (!ins.rows[0]) {
+      const winner = (await db.query("SELECT * FROM wallet_requests WHERE idempotency_key=$1 OR ref=$2 LIMIT 1", [key, p.ref])).rows[0];
+      if (!winner || canonical(same(winner.payload)) !== canonical(same(p)) || winner.recorded_at != null) {
+        throw new HttpError(409, "This request identity was already used for a different or completed movement", { code: "IDEMPOTENCY_CONFLICT" });
+      }
+      return moves.prepare(kind, winner.payload);
+    }
+  }
+  return wallet;
+}
+
+/** Record a movement the holder signed. It has happened or will happen on-chain, so holds and balances no longer decide; a movement during a dispute is reported to the administrators. */
+async function recordSigned(request, tx) {
+  const p = request.payload, credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [p.creditId]);
+  const reserve = async (client, opId) => {
+    await client.query("INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET status='ACTIVE', updated_at=NOW()", [opId, p.creditId, p.fromOrgId, p.amount]);
+    await client.query("UPDATE chain_operations SET status='SUBMITTED', tx_hash=$2, submitted_at=NOW() WHERE id=$1", [opId, tx.hash]);
+    await client.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,'SUBMITTED',$2)", [opId, JSON.stringify({ txHash: tx.hash, from: tx.from || null, nonce: tx.nonce ?? null, attempt: 0, signedBy: "HOLDER" })]);
+    if (await disputes.countActive(client, p.creditId)) await notify.toRole(client, "NCCR_ADMIN", { type: "MOVED_UNDER_DISPUTE", severity: "ALERT", title: `Credits of batch ${credit.batch_code} moved while under dispute`,
+      body: `The holder signed a movement of ${p.amount} credit(s) before the on-chain freeze took effect.`, href: `#/credits/${p.creditId}`, entityType: "carbon_credit", entityId: p.creditId, dedupeKey: `heldmove:${request.ref}` });
+  };
+  // The holder signed again after an earlier transaction was cancelled or dropped: the same operation continues with the new one.
+  await db.tx(async (c) => {
+    const { rows } = await c.query("SELECT id FROM chain_operations WHERE idempotency_key=$1 AND status IN ('SUBMITTED','FAILED') AND tx_hash IS DISTINCT FROM $2 AND NOT EXISTS (SELECT 1 FROM chain_operation_events e WHERE e.op_id = chain_operations.id AND e.event = 'ON_CHAIN_MISMATCH') AND (locked_until IS NULL OR locked_until < NOW()) FOR UPDATE", [request.idempotency_key, tx.hash]);
+    if (rows[0]) await reserve(c, rows[0].id);
+  });
+  return moved(p.creditId, request.kind, p.amount, await ops.run(OP_TYPE[request.kind], request.idempotency_key, p, { actor: { id: p.actorId }, projectId: credit.project_id, recordId: credit.record_id, reserve, opRef: request.ref }));
+}
+
+/** Signed movements that no browser reported (closed tab, lost connection, transaction replaced in the wallet), found by their reference. Run by the reconciler. */
+async function recordUnreported() {
+  const out = { completed: 0, errors: [] };
+  // shortcut: 50 per run, longest unchecked first; raise it when thousands of requests stay unsigned
+  const { rows } = await db.query(`UPDATE wallet_requests SET checked_at=NOW() WHERE ref IN (SELECT ref FROM wallet_requests WHERE recorded_at IS NULL ORDER BY checked_at NULLS FIRST LIMIT 50) RETURNING *`);
+  for (const request of rows) {
+    try {
+      // The reference alone proves nothing: the holder can use it for another amount, address or kind of movement.
+      const hit = await moves.probe(request.kind, request.payload);
+      if (!hit) continue;
+      if (hit.status === "UNVERIFIED") throw new Error(hit.reason);
+      if (hit.status === "CONFLICT") {
+        await db.tx(async (c) => {
+          await c.query("UPDATE wallet_requests SET recorded_at=NOW() WHERE ref=$1", [request.ref]);
+          await notify.toRole(c, "NCCR_ADMIN", { type: "MOVED_DIFFERENTLY", severity: "ALERT", title: "A holder signed a different movement than requested", body: `The registry did not record transaction ${hit.txHash}. The reconciliation report shows the difference.`, href: `#/credits/${request.credit_id}`, entityType: "carbon_credit", entityId: request.credit_id, dedupeKey: `mismatch:${request.ref}` });
+        });
+        continue;
+      }
+      await recordSigned(request, { hash: hit.txHash }); out.completed++;
+    } catch (e) { out.errors.push(`wallet request ${request.ref.slice(0, 10)}: ${e.message}`); }
+  }
+  return out;
+}
+
+/**
+ * Move credits between holders or retire them. When the registry cannot sign for the holder, the holder signs in their own wallet:
+ * with `prepareOnly` the transaction to sign is returned; afterwards the same request with `txHash` records it.
+ */
+async function moveCredits(actor, creditId, kind, body, idempotencyKey, { prepareOnly = false } = {}) {
   const v = validator();
   const amount = v.num(body, "amount", { int: true, min: 1 });
   const toOrgId = kind === "TRANSFERRED" ? v.num(body, "toOrgId", { int: true, min: 1 }) : undefined;
   const reason = kind === "RETIRED" ? v.str(body, "reason", { min: 5, max: 500 }) : undefined;
+  const txHash = v.str(body, "txHash", { optional: true, max: 66 });
   v.done();
+  if (txHash && !/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new HttpError(400, "Validation failed", { txHash: "must be a transaction hash" });
   const fromOrgId = actor.role === C.ROLES.FIELD ? actor.organization_id : Number(body.fromOrgId);
   if (!fromOrgId) throw new HttpError(400, "Validation failed", { fromOrgId: "required for NCCR administrators acting on behalf of a holder" });
   if (kind === "TRANSFERRED" && toOrgId === fromOrgId) throw new HttpError(400, "Cannot transfer to the same organization");
 
   const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [creditId], "Credit not found");
-  await disputes.assertNoHold(db, creditId); // fail fast; checked again inside the reservation transaction below
-  if (credit.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.", { code: "PRECONDITION_FAILED" });
+  const frozen = () => new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.", { code: "PRECONDITION_FAILED" });
+  if (!prepareOnly && !txHash) {
+    await disputes.assertNoHold(db, creditId); // fail fast; checked again inside the reservation transaction below
+    if (credit.is_frozen) throw frozen();
+  }
   if (kind === "TRANSFERRED") {
     const to = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [toOrgId], "Destination organization not found");
     if (!to.wallet_address) throw new HttpError(422, "Destination organization has no wallet address");
   }
   const key = `${kind === "TRANSFERRED" ? "transfer" : "retire"}:${creditId}:${actor.id}:${idempotencyKey || crypto.randomUUID()}`;
   const ref = require("ethers").id(key); // unique on-chain reference: the contract refuses to execute the same reference twice
+  const payload = { creditId, fromOrgId, toOrgId: toOrgId || null, amount, reason: reason || null, actorId: actor.id, ref };
+  const from = await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [fromOrgId], "Holder organization not found");
+  if (prepareOnly || txHash) await moves.ready(); // whether the registry can sign is only known once the network is connected
+  if (chain.needsWallet(from.wallet_address)) {
+    if (!from.wallet_address) throw new HttpError(422, "The holder organization has no wallet address");
+    if (!txHash) {
+      const wallet = await requestSignature(kind, key, { ...payload, wallet: true });
+      if (prepareOnly) return { wallet };
+      throw new HttpError(409, "The holder must sign this transaction with their own wallet", { code: "WALLET_SIGNATURE_REQUIRED", wallet });
+    }
+    const tx = await moves.signed(txHash);
+    const request = (await db.query("SELECT * FROM wallet_requests WHERE ref=$1 AND kind=$2 AND actor_id=$3", [tx.ref, kind, actor.id])).rows[0];
+    if (!request || Object.keys(payload).some((k) => k !== "ref" && payload[k] !== request.payload[k])) throw new HttpError(409, "The transaction is not the requested movement", { code: "PRECONDITION_FAILED" });
+    await moves.check(kind, request.payload, txHash);
+    return recordSigned(request, tx);
+  }
+  if (txHash) throw new HttpError(400, "This holder's transactions are signed by the registry; do not send a transaction hash");
+  if (prepareOnly) return { wallet: null };
   const reserve = async (client, opId) => {
     await disputes.assertNoHold(client, creditId);
     const locked = await C.one(client, "SELECT is_frozen FROM carbon_credits WHERE id=$1 FOR SHARE", [creditId], "Credit not found");
-    if (locked.is_frozen) throw new HttpError(409, "This credit batch is frozen on-chain under dispute; transfers and retirements are paused until it is resolved.", { code: "PRECONDITION_FAILED" });
+    if (locked.is_frozen) throw frozen();
     const a = await availableBalance(client, creditId, fromOrgId);
-    if (a.available < amount) throw new HttpError(409, `Insufficient available balance (holder has ${a.balance}, of which ${a.reserved} is reserved for pending operations)`, { code: "PRECONDITION_FAILED" });
+    if (a.available < amount) throw insufficient(a);
     await client.query(`INSERT INTO credit_reservations (op_id, credit_id, org_id, amount) VALUES ($1,$2,$3,$4) ON CONFLICT (op_id) DO UPDATE SET org_id=$3, status='ACTIVE', amount=$4, updated_at=NOW()`, [opId, creditId, fromOrgId, amount]);
   };
-  const out = await ops.run(kind === "TRANSFERRED" ? "CREDIT_TRANSFER" : "CREDIT_RETIRE", key, { creditId, fromOrgId, toOrgId: toOrgId || null, amount, reason: reason || null, actorId: actor.id, ref },
-    { actor, projectId: credit.project_id, recordId: credit.record_id, reserve, opRef: ref });
-  return { creditId, event: kind, amount, tx: out.tx?.txHash ? { txHash: out.tx.txHash, blockNumber: out.tx.blockNumber } : null };
+  return moved(creditId, kind, amount, await ops.run(OP_TYPE[kind], key, payload, { actor, projectId: credit.project_id, recordId: credit.record_id, reserve, opRef: ref }));
 }
 
 const CREDIT_COLS = `SELECT cc.*, p.code AS project_code, p.name AS project_name, p.ecosystem_type, p.region, r.code AS record_code, r.uuid AS record_uuid, o.name AS holder_org_name, o.wallet_address AS holder_wallet,
@@ -159,6 +264,8 @@ async function detail(creditId, { live = true } = {}) {
     try { for (const b of balances) b.onChainBalance = await chain.batchBalance(C.recordChainId({ uuid: credit.record_uuid }), b.wallet_address); }
     catch { /* chain unreachable: leave onChainBalance undefined */ }
   }
+  // Whether the registry can sign for each holder, or the holder has to use their own wallet.
+  for (const b of balances) b.walletSignature = chain.needsWallet(b.wallet_address);
   const activeDisputes = await disputes.countActive(db, creditId);
   return { credit, events, balances, activeDisputes };
 }
@@ -214,4 +321,4 @@ async function cancelCredits(actor, creditId, body, headerKey) {
   return { creditId, cancelledAmount: amount, ref, tx: out.tx };
 }
 
-module.exports = { availableBalance, calculate, approve, issue, moveCredits, cancelCredits, list, detail };
+module.exports = { availableBalance, calculate, approve, issue, moveCredits, recordUnreported, cancelCredits, list, detail };

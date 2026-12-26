@@ -7,7 +7,16 @@ Tier 1 of the IPCC 2013 Wetlands Supplement, chapter 4. Each parameter records i
 
 - **The range is not the accuracy of a site.** The low and high values come from the confidence interval of published regional or world averages. Real sites vary far more.
 - **Field readings barely change the result.** Habitat, climate region, area and dates drive it. Canopy cover only has to reach 10%. Survival rate is recorded but does not change the tonnage.
-- Baseline, additionality and leakage are recorded as judgements. No quantity is subtracted for them. Methane and nitrous oxide are not included.
+- The first assessment covers the surveyed area from the project's start date. Land planted later is therefore credited for time before it was planted, unless each planting is registered as its own project.
+- Additionality is a judgement: accepted or not. Baseline and leakage are amounts, taken from the accepted determinations and never defaulted. Methane and nitrous oxide are not included.
+
+```
+additional       = lower_bound − baseline[tCO2e/ha/yr] × area_ha × years − baseline still owed from earlier periods
+                   (never below zero; what is left over is owed by the next period)
+net              = additional × (1 − leakage%)
+eligible_credits = floor(net × (1 − buffer%))                                  (whole tonnes)
+```
+Without an accepted amount for baseline, leakage and buffer, nothing is eligible. If an accepted amount changes later, earlier assessments can no longer be issued and must be recalculated. What earlier periods still owe is worked out with the amount accepted now. A period whose canopy was below 10% stays closed when its assessment is rejected: the next assessment starts after it and owes its baseline. A wrong low reading must therefore be corrected before its record is verified. Verified records are assessed in the order of their survey dates. The administrator reads each amount from a reviewed project document; the software does not check that it is right for the site.
 
 ## `ILLUSTRATIVE-BC-v1` (reference dataset only)
 

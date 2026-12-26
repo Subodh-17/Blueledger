@@ -614,6 +614,10 @@ async function reconcile({ minAgeMs = 0 } = {}) {
     }
   }
 
+  // Pass 3: movements that a holder signed in their own wallet and no browser reported.
+  const signed = await require("./credits").recordUnreported();
+  summary.examined += signed.completed + signed.errors.length; summary.completed += signed.completed; summary.stillPending += signed.errors.length; summary.errors.push(...signed.errors);
+
   // Records whose anchoring was never started (for example the network was down at submission) are retried here too.
   const pending = (await db.query("SELECT id FROM monitoring_records WHERE anchor_status='PENDING' AND status IN ('SUBMITTED','UNDER_REVIEW') ORDER BY id LIMIT 50")).rows;
   for (const r of pending) {

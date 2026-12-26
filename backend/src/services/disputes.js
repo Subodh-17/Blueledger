@@ -166,7 +166,7 @@ async function forCredit(actor, creditId) {
 /** Throws 409 when an unresolved dispute holds the batch. Pass the transaction client where there is one, so the check and the reservation are one unit. */
 async function assertNoHold(c, creditId) {
   const rows = (await c.query("SELECT code, status FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2) ORDER BY id", [creditId, HOLD_STATUSES])).rows;
-  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry and frozen on-chain until it is resolved.`, { disputes: rows.map((r) => r.code), code: "PRECONDITION_FAILED" });
+  if (rows.length) throw new HttpError(409, `This credit batch is under dispute (${rows.map((r) => `${r.code} ${r.status.replace("_", " ").toLowerCase()}`).join(", ")}); transfers and retirements are paused in the registry now and frozen on-chain once the freeze transaction is confirmed, until it is resolved.`, { disputes: rows.map((r) => r.code), code: "PRECONDITION_FAILED" });
 }
 const countActive = async (c, creditId) => Number((await c.query("SELECT COUNT(*) AS n FROM credit_disputes WHERE credit_id=$1 AND status = ANY($2)", [creditId, HOLD_STATUSES])).rows[0].n);
 

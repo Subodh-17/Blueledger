@@ -4,7 +4,7 @@ Monitoring, reporting and verification (MRV) registry for blue-carbon restoratio
 on-chain record anchoring and traceable credit issuance, transfer and retirement. Built for coastal blue-carbon MRV workflows
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)* · **Hosted copy:** [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app) shows the pages, but it has no database, so sign-in and registry data do not work there (`/health` answers `503`, checked `2026-12-26`).
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)* · **Hosted copy:** [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app) shows the pages and uses the backend [blueledger-backend-ihtb.onrender.com](https://blueledger-backend-ihtb.onrender.com/health), which has a database but no blockchain network. The free backend sleeps when idle, so the first request can fail or take about a minute (checked `2026-12-26`).
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The default method uses published IPCC Tier 1 averages that nobody has
@@ -17,7 +17,7 @@ Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-
 | Component | Stack | Location |
 |---|---|---|
 | Backend API | Node.js (>=20), Express 4, PostgreSQL (`pg`), `ethers` v6, JWT, `bcryptjs` | [`backend/`](backend/) |
-| Database Schema | PostgreSQL SQL migrations `001`–`013` (`database/migrations/`), seeders | [`database/`](database/) |
+| Database Schema | PostgreSQL SQL migrations `001`–`014` (`database/migrations/`), seeders | [`database/`](database/) |
 | Smart Contracts | Solidity `0.8.20`, Hardhat (`BlueCarbonRegistry.sol`) | [`blockchain/`](blockchain/) |
 | Web Frontend | Vanilla ES modules SPA, hash routing (`#/verify`, etc.), CSS | [`frontend/`](frontend/) |
 | Android Field Client | Kotlin, Jetpack Compose, Room, WorkManager (emulator target `10.0.2.2:4000`) | [`android/`](android/) |
@@ -92,7 +92,7 @@ No private key or secret is stored in the repository, returned by the API, or lo
 
 ## 7. Database
 ```bash
-npm run db:migrate      # apply pending migrations (001–013, see database/migrations)
+npm run db:migrate      # apply pending migrations (001–014, see database/migrations)
 npm run db:reset        # DROP SCHEMA public and re-apply (refuses when NODE_ENV=production)
 npm run db:seed         # load the illustrative reference dataset (resets all data; needs the blockchain network)
 ```
@@ -183,13 +183,14 @@ Server-side role checks and organization scoping; JWTs re-validated against the 
 
 ## 19. Known limitations and external dependencies
 * Not an accredited registry; credits have no legal standing. Carbon rates are unreviewed published averages (IPCC method) or unvalidated placeholders (reference dataset). Neither describes a specific site.
-* The default network is a local development network with **custodial signing** (the API signs as service accounts and, locally, as holder accounts). A production design needs verifier and holder wallets signing for themselves.
+* The default network is a local development network where the API signs as service accounts and for the holders whose keys the local node has. Any other holder signs transfers and retirements in their own browser wallet (EIP-1193, such as MetaMask), and the registry records the transaction only if it is exactly the requested call. The request is stored before the holder signs, so the reconciler also finds a signed transaction that no browser reported. A holder can still call the contract directly without the registry; such a movement shows up as a difference in the reconciliation report and is not imported. This was tested with a generated key behind the wallet interface, not with a wallet extension or a public network. Verifiers and the administrator still do not sign for themselves.
+* One administrator can submit determinations, record the methodology review, approve and issue. A real registry must split these between people.
 * No atomic commit between PostgreSQL and the chain (mitigated as described in §13). The audit hash chain detects tampering but is not itself anchored on-chain.
 * Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`). It takes survey photos with its own camera screen, queues it offline and uploads it with the draft. It has been tested by unit tests and on an emulator, not on a real phone; its default configuration targets a local server (`10.0.2.2:4000`).
 * No image analysis of any kind. Embedded metadata is read, nothing is inferred from pixels.
 * Basemap tiles come from a third-party tile server (OpenStreetMap by default; mind its usage policy) and were not loadable in the authoring environment. No PostGIS.
 * The UI is covered by jsdom tests and a real-browser run (`npm run test:e2e`, Chromium); it has not been checked on real phones.
-* **The hosted site cannot run the workflow.** It has no database or blockchain network behind it, so sign-in and everything after it work only on a local installation. Transfers and retirements also need holder accounts that only the local network provides.
+* **The hosted site cannot run the whole workflow.** It has a database but no blockchain network behind it, so anchoring, issuance, transfer and retirement work only on a local installation.
 * Docker Compose file and public-network deployment were not executed.
 
 ## 20. Items requiring scientific or independent review
@@ -201,7 +202,7 @@ These screens sit on tested API endpoints and are covered by GitHub Actions CI (
 | Where | What it does | API |
 |---|---|---|
 | Administration → Methodology review (administrator) | Shows each methodology version's review state and parameter-set hash; records an independent review that was performed outside the system. Illustration-only versions cannot be reviewed. | `GET /methodologies`, `GET/POST /methodologies/:version/review(s)` |
-| Project detail → Methodology determinations | Baseline, additionality, leakage and non-permanence (buffer) determinations: administrators submit from a reviewed document; a different verifier accepts or rejects. | `GET/POST /projects/:id/determinations`, `POST /determinations/:id/review` |
+| Project detail → Methodology determinations | Baseline (tCO₂e/ha/yr), additionality, leakage (%) and non-permanence (buffer %) determinations, whose amounts are deducted before issuance: administrators submit from a reviewed document; a different verifier accepts or rejects. | `GET/POST /projects/:id/determinations`, `POST /determinations/:id/review` |
 | Administration → Runtime settings (administrator) | Bounded settings that change without a restart; each change needs a reason and is audited with its history. Secrets are never shown. | `GET /settings`, `PUT/DELETE /settings/:key`, `GET /settings/history` |
 | Administration → On-chain roles (administrator) | Lists verifier and registrar wallets, grants or revokes roles, proposes an administrator hand-over (the proposed wallet must accept from its own wallet; there is no accept screen). | `GET/POST /chain/roles`, `POST /chain/admin/propose` |
 | Account menu → Notifications | Notifications created with the events they describe; mark as read. Unread count is included in the bell badge. | `GET /notifications`, `POST /notifications/read` |

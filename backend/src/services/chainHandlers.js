@@ -13,6 +13,7 @@ const db = require("../db");
 const C = require("./common");
 const notify = require("./notify");
 const { hashJSON } = require("../utils/hash");
+const { HttpError } = require("../utils/http");
 const { ChainError } = chain;
 
 const sameAddr = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
@@ -155,8 +156,50 @@ ops.register("CREDIT_ISSUE", {
 });
 
 // ── transfer / retirement: identified on-chain by a unique reference, with full event argument verification ──
+/** The contract call behind a transfer or retirement, and the wallet that has to send it. */
+async function moveCall(kind, p) {
+  const credit = await C.one(db, "SELECT record_id FROM carbon_credits WHERE id=$1", [p.creditId]), id32 = C.recordChainId(await C.getRecord(db, credit.record_id));
+  const walletOf = async (orgId) => (await C.one(db, "SELECT wallet_address FROM organizations WHERE id=$1", [orgId])).wallet_address;
+  const from = await walletOf(p.fromOrgId);
+  return kind === "TRANSFERRED" ? [from, "transfer", [id32, await walletOf(p.toOrgId), p.amount, p.ref]] : [from, "retire", [id32, p.amount, p.reason, p.ref]];
+}
+const asHttp = (e) => (e instanceof ChainError ? new HttpError(e.permanent ? 409 : 503, e.message, { code: e.permanent ? "PRECONDITION_FAILED" : "NETWORK_UNAVAILABLE" }) : e);
+const notVisible = () => new HttpError(503, "The network does not show this transaction yet. A signed transaction is recorded automatically once it is confirmed.", { code: "TX_NOT_VISIBLE" });
+const http = async (fn) => { try { return await fn(); } catch (e) { throw asHttp(e); } };
+/** Movements a holder signs in their own wallet. */
+const moves = {
+  ready: () => http(() => chain.ensure()),
+  /** The transaction that already executed this reference, or null. */
+  async find(kind, ref) {
+    if (!(await chain.refUsed(ref))) return null;
+    const ev = await chain.findRefEvent(kind === "TRANSFERRED" ? "transfer" : "retire", ref);
+    return ev ? { hash: ev.transactionHash } : null;
+  },
+  /** What the reference did on-chain, compared with the request (see probe below). */
+  probe: (kind, p) => http(() => move(kind).probe(p)),
+  prepare: (kind, p) => http(async () => {
+    const done = await moves.find(kind, p.ref);
+    return done ? { txHash: done.hash } : chain.prepareFor(...(await moveCall(kind, p)));
+  }),
+  /** The holder's transaction and the reference it carries, after waiting for its confirmation as long as any other transaction. */
+  signed: (hash) => http(async () => {
+    const tx = await chain.contractCall(hash);
+    if (!tx) throw notVisible();
+    await tx.wait().catch(() => {}); // what happened is decided from the chain, not from this wait
+    return tx;
+  }),
+  /** Throws unless the transaction is exactly the requested call from the holder's wallet. */
+  check: (kind, p, hash) => http(async () => { if (!(await chain.holderTx(hash, ...(await moveCall(kind, p))))) throw notVisible(); }),
+};
+
 const move = (kind) => ({
-  async submit(p) {
+  async submit(p, op) {
+    if (p.wallet) {
+      // Only the holder can send it. It is over when their wallet used the same nonce for something else; until then it can still be mined.
+      const sent = (await db.query("SELECT detail FROM chain_operation_events WHERE op_id=$1 AND event='SUBMITTED' ORDER BY id DESC LIMIT 1", [op.id])).rows[0]?.detail;
+      const replaced = sent?.nonce != null && (await chain.nonceOf(sent.from)) > sent.nonce;
+      throw Object.assign(new ChainError(replaced ? "The holder replaced this transaction in their wallet; nothing was moved" : "The holder's transaction is not visible on the network yet", replaced ? { permanent: true } : { timeout: true }), { notSent: true });
+    }
     const credit = await C.one(db, "SELECT * FROM carbon_credits WHERE id=$1", [p.creditId]), rec = await C.getRecord(db, credit.record_id);
     const from = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [p.fromOrgId]);
     if (kind === "TRANSFERRED") { const to = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [p.toOrgId]); return chain.transfer(C.recordChainId(rec), from.wallet_address, to.wallet_address, p.amount, p.ref); }
@@ -189,6 +232,7 @@ const move = (kind) => ({
     return { status: "FOUND", txHash: ev.transactionHash };
   },
   async finalize(c, p, tx) {
+    if (p.wallet) await c.query("UPDATE wallet_requests SET recorded_at=NOW() WHERE ref=$1", [p.ref]);
     if (tx.txHash && (await C.fromPg(c, "SELECT 1 FROM credit_events WHERE tx_hash=$1", [tx.txHash])).length) return { alreadyApplied: true };
     const credit = await C.one(c, "SELECT * FROM carbon_credits WHERE id=$1 FOR UPDATE", [p.creditId]);
     const from = await C.one(c, "SELECT * FROM organizations WHERE id=$1", [p.fromOrgId]), to = p.toOrgId ? await C.one(c, "SELECT * FROM organizations WHERE id=$1", [p.toOrgId]) : null;
@@ -325,4 +369,4 @@ ops.register("CREDIT_CANCEL", {
   },
 });
 
-module.exports = { projectMeta, creditStatus };
+module.exports = { projectMeta, creditStatus, moves };

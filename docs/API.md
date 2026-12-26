@@ -38,7 +38,8 @@ Errors: `{ "error": string, "details"?: object, "requestId": string }` with 400 
 | GET | `/carbon/calculations` | verifier, admin | Current assessments |
 | POST | `/carbon/calculations/:id/approve`, `/issue` | admin | Approve or decline; issue credits on-chain |
 | GET | `/credits`, `/credits/:id` | any (scoped) | Batches; detail with events and registry-vs-chain balances |
-| POST | `/credits/:id/transfer`, `/credits/:id/retire`, `/credits/:id/cancel` | field user (holder), admin / admin (cancel) | Move, retire or cancel credits |
+| POST | `/credits/:id/transfer`, `/credits/:id/retire`, `/credits/:id/cancel` | field user (holder), admin / admin (cancel) | Move, retire or cancel credits. When the holder signs with their own wallet, add the signed `txHash` |
+| POST | `/credits/:id/transfer/prepare`, `/credits/:id/retire/prepare` | field user (holder), admin | The transaction the holder must sign, or `{ "wallet": null }` when the registry signs. Same body and `Idempotency-Key` as the request that follows. The request is stored, so a signed transaction is recorded even if the second call never comes. An identical open request returns the same reference |
 | GET | `/chain/transactions` | any | Transaction register (`q`, `type`, `projectId`, `recordId`) |
 | GET | `/chain/operations` | admin | Durable blockchain operations |
 | GET | `/admin/stats` | admin, verifier | Registry statistics |
