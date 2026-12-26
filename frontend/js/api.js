@@ -66,14 +66,23 @@ export const api = {
 };
 
 /** Send a mutating ledger request with a user-scoped pending idempotency key; preserve it across ambiguous retries and retire it once confirmed or rejected. */
-export async function postIdempotent(ctx, scope, path, body, btn) {
+export async function postIdempotent(ctx, scope, path, body, btn, sign = null) {
   const uid = ctx.user?.id;
   if (!uid) { ctx.toast("Your session has ended. Sign in again to continue.", "error"); return null; }
   const slot = `bcr_idem:${uid}:${scope}:${JSON.stringify(body)}`;
   const key = sessionStorage.getItem(slot) || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(slot, key);
+  const headers = { "idempotency-key": key };
   try {
-    const out = await ctx.run(btn, () => api.post(path, body, { "idempotency-key": key }));
+    const out = await ctx.run(btn, async () => {
+      if (!sign) return api.post(path, body, headers);
+      // The server stored the request before the wallet is asked, so a signed transaction is recorded even if this page closes here.
+      const { wallet } = await api.post(`${path}/prepare`, body, headers), txHash = wallet.txHash || await sign(wallet);
+      for (let left = 5; ; left--) {
+        try { return await api.post(path, { ...body, txHash }, headers); }
+        catch (e) { if (e.details?.code !== "TX_NOT_VISIBLE" || !left) throw e; await new Promise((r) => setTimeout(r, 2000)); }
+      }
+    });
     sessionStorage.removeItem(slot);
     return out;
   } catch (e) {

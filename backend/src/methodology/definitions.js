@@ -68,7 +68,8 @@ const IPCC_T1 = {
   },
   uncertaintyApproach: { id: "LOWER_BOUND_95CI", description: "The conservative quantity applies the lower bound of each parameter's published 95% confidence interval. Compounding lower bounds is a software design choice, not an IPCC rule; whether it is appropriate relative to the methodology's own uncertainty treatment is a review item." },
   bufferRule: "Buffer percentage is NOT defaulted. It must come from an accepted NON_PERMANENCE_RISK determination (VCS AFOLU Non-Permanence Risk Tool). Without it no quantity is issuable.",
-  rounding: "Eligible credits = floor(conservative total x (1 - buffer%)), whole tonnes CO2e, never rounded up.",
+  deductionRule: "The accepted BASELINE determination states the removals per hectare and year that would have happened without the project, and the accepted LEAKAGE determination states the share of removals offset by emissions moved elsewhere. Neither is defaulted. Without both amounts no quantity is issuable.",
+  rounding: "Eligible credits = floor((lower bound - baseline) x (1 - leakage%) x (1 - buffer%)), whole tonnes CO2e, never rounded up and never below zero.",
 };
 
 // ── Placeholder method retained for the illustrative reference dataset only ───────────────

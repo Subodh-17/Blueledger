@@ -3,8 +3,8 @@
 // Signing model: the backend signs as configured signing accounts.
 //   CHAIN_MODE=local  Local development node only. Uses the node's unlocked accounts: [0] registry administrator,
 //                     [1] verifier, [2] registrar. A user whose wallet_address is one of the unlocked accounts signs their own actions.
-//   CHAIN_MODE=keys   Uses CHAIN_*_PRIVATE_KEY from the environment (never stored in the repository). Holder-signed
-//                     transfers/retirements are not available because the backend does not hold holder keys.
+//   CHAIN_MODE=keys   Uses CHAIN_*_PRIVATE_KEY from the environment (never stored in the repository). The backend
+//                     holds no holder keys: holders sign transfers and retirements in their own wallet (prepareFor / holderTx).
 //
 // Reliability: the deployment artifact is validated (shape, chain ID, contract code, required ABI), RPC calls have a timeout,
 // submissions are split into "submit" (returns a transaction hash) and "wait" (receipt), and failures are classified as
@@ -120,6 +120,9 @@ class ChainService {
   }
   canSignFor(wallet) { return cfg.mode === "local" && !!wallet && this.accounts?.some((a) => a.address.toLowerCase() === wallet.toLowerCase()); }
 
+  /** True when only the holder can sign: always with service keys, and in local mode for a wallet that the node does not hold. */
+  needsWallet(wallet) { return cfg.mode === "keys" || (this.ready && !this.canSignFor(wallet)); }
+
   /** Send a transaction. Resolves as soon as the network accepted it (transaction hash known); call wait() for the receipt. */
   async submit(role, wallet, method, args) {
     await this.ensure();
@@ -130,29 +133,64 @@ class ChainService {
         try { await contract[method].estimateGas(...args); } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
         const tx = await contract[method](...args);
         const from = await signer.getAddress();
-        const info = { hash: tx.hash, from, nonce: tx.nonce ?? null, chainId: this.chainId, contract: this.address };
-        return { ...info, wait: async (timeoutMs = appCfg.txConfirmTimeoutMs) => {
-          try {
-            const rc = await tx.wait(cfg.confirmations, timeoutMs);
-            if (!rc || rc.status !== 1) throw new ChainError("Transaction reverted", { permanent: true });
-            const blk = await this.provider.getBlock(rc.blockNumber);
-            if (!blk || blk.hash !== rc.blockHash) throw new ChainError("The block containing the transaction is no longer part of the canonical chain");
-            return { txHash: rc.hash, blockNumber: rc.blockNumber, blockHash: rc.blockHash, gasUsed: rc.gasUsed.toString(), from, chainId: this.chainId, contract: this.address };
-          } catch (e) {
-            if (e.code === "TRANSACTION_REPLACED") {
-              if (e.reason === "repriced" && e.receipt?.hash) {
-                const rep = await this.receiptFor(e.receipt.hash);
-                if (rep.status === "CONFIRMED") return rep;
-                if (rep.status === "FAILED") throw Object.assign(new ChainError("Transaction reverted", { permanent: true }), { txHash: e.receipt.hash });
-                throw Object.assign(new ChainError("Transaction is still pending or awaiting confirmations", { timeout: true }), { txHash: e.receipt.hash });
-              }
-              throw Object.assign(new ChainError(`Transaction was ${e.reason || "replaced"}`, { timeout: true }), { txHash: e.receipt?.hash });
-            }
-            throw classify(e);
-          }
-        } };
+        return this.handleFor(tx, from);
       } catch (e) { throw classify(e); }
     });
+  }
+
+  /** A broadcast transaction: its identity, and wait() for the receipt at the required depth. */
+  handleFor(tx, from) {
+    const info = { hash: tx.hash, from, nonce: tx.nonce ?? null, chainId: this.chainId, contract: this.address };
+    return { ...info, wait: async (timeoutMs = appCfg.txConfirmTimeoutMs) => {
+      try {
+        const rc = await tx.wait(cfg.confirmations, timeoutMs);
+        if (!rc || rc.status !== 1) throw new ChainError("Transaction reverted", { permanent: true });
+        const blk = await this.provider.getBlock(rc.blockNumber);
+        if (!blk || blk.hash !== rc.blockHash) throw new ChainError("The block containing the transaction is no longer part of the canonical chain");
+        return { txHash: rc.hash, blockNumber: rc.blockNumber, blockHash: rc.blockHash, gasUsed: rc.gasUsed.toString(), from, chainId: this.chainId, contract: this.address };
+      } catch (e) {
+        if (e.code === "TRANSACTION_REPLACED") {
+          if (e.reason === "repriced" && e.receipt?.hash) {
+            const rep = await this.receiptFor(e.receipt.hash);
+            if (rep.status === "CONFIRMED") return rep;
+            if (rep.status === "FAILED") throw Object.assign(new ChainError("Transaction reverted", { permanent: true }), { txHash: e.receipt.hash });
+            throw Object.assign(new ChainError("Transaction is still pending or awaiting confirmations", { timeout: true }), { txHash: e.receipt.hash });
+          }
+          throw Object.assign(new ChainError(`Transaction was ${e.reason || "replaced"}`, { timeout: true }), { txHash: e.receipt?.hash });
+        }
+        throw classify(e);
+      }
+    } };
+  }
+
+  /** The transaction a holder has to sign in their own wallet. Estimated from the holder's address first, so a call the contract would refuse is reported before anyone signs. */
+  async prepareFor(wallet, method, args) {
+    await this.ensure();
+    try { await this.readContract[method].estimateGas(...args, { from: wallet }); } catch (e) { throw classify(e); }
+    return { chainId: this.chainId, from: wallet, to: this.address, data: this.readContract.interface.encodeFunctionData(method, args) };
+  }
+
+  /** A transaction that calls this contract with a movement reference, whoever sent it. null = the network does not know it (yet). */
+  async contractCall(hash) {
+    await this.ensure();
+    let tx;
+    try { tx = await this.provider.getTransaction(hash); } catch (e) { throw classify(e); }
+    if (!tx) return null;
+    const call = String(tx.to).toLowerCase() === String(this.address).toLowerCase() ? this.readContract.interface.parseTransaction({ data: tx.data }) : null;
+    if (!call?.args.toObject().ref) throw new ChainError("The transaction does not move credits of this registry", { permanent: true });
+    return { ...this.handleFor(tx, tx.from), ref: call.args.ref };
+  }
+
+  /** The holder's transaction, accepted only when it is exactly this call to this contract from the holder's own address. null = the network does not know it (yet). */
+  async holderTx(hash, wallet, method, args) {
+    await this.ensure();
+    let tx;
+    try { tx = await this.provider.getTransaction(hash); } catch (e) { throw classify(e); }
+    if (!tx) return null;
+    const same = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+    if (!same(tx.to, this.address) || !same(tx.from, wallet) || !same(tx.data, this.readContract.interface.encodeFunctionData(method, args)))
+      throw new ChainError("The transaction is not the requested call from the holder's wallet", { permanent: true });
+    return this.handleFor(tx, tx.from);
   }
 
   /** Status of a transaction as reported by the network: CONFIRMED (success, required depth, canonical block) | FAILED | PENDING (not mined or not deep enough) | UNKNOWN (not found, dropped or reorganised away). */
@@ -182,12 +220,12 @@ class ChainService {
   issueCredits(recordId32, quantity, estimateHash, holder, wallet) { return this.submit("admin", wallet, "issueCredits", [recordId32, quantity, estimateHash, holder]); }
   async transfer(recordId32, fromWallet, to, amount, ref) {
     await this.ensure();
-    if (!this.canSignFor(fromWallet)) throw new ChainError("Transfers must be signed by the holder's own wallet; the backend can only sign for holders on a local development node", { permanent: true });
+    if (!this.canSignFor(fromWallet)) throw new ChainError("Transfers must be signed by the holder's own wallet", { permanent: true });
     return this.submit("holder", fromWallet, "transfer", [recordId32, to, amount, ref]);
   }
   async retire(recordId32, holderWallet, amount, reason, ref) {
     await this.ensure();
-    if (!this.canSignFor(holderWallet)) throw new ChainError("Retirement must be signed by the holder's own wallet; the backend can only sign for holders on a local development node", { permanent: true });
+    if (!this.canSignFor(holderWallet)) throw new ChainError("Retirement must be signed by the holder's own wallet", { permanent: true });
     return this.submit("holder", holderWallet, "retire", [recordId32, amount, reason, ref]);
   }
   /** On-chain idempotency: has a transfer/retirement with this reference already executed? */

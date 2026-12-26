@@ -6,7 +6,7 @@
 | Web application | `frontend/` | Vanilla ES modules, hash router, no build step, strict CSP (no inline scripts/styles). Pages in `frontend/js/pages`. |
 | API | `backend/src` | Express. `routes/` (HTTP + role guards), `services/` (business logic), `middleware/`, `utils/`. |
 | Database | `database/migrations`, PostgreSQL | Foreign keys, CHECK constraints, unique constraints (one credit per record), append-only audit trigger. |
-| Smart contract | `blockchain/contracts/BlueCarbonRegistry.sol` | Hardhat project, 20 tests. |
+| Smart contract | `blockchain/contracts/BlueCarbonRegistry.sol` | Hardhat project. |
 | Evidence storage | `backend/uploads` (+ optional IPFS) | Files named by SHA-256. |
 
 ## Services

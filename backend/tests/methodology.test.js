@@ -76,9 +76,12 @@ test("determinations: submitted by the administrator, accepted by a different pe
   const sub = (kind, extra = {}) => a.post(`/api/projects/${P.id}/determinations`, { kind, summary: `Documented ${kind.toLowerCase()} assessment for this project.`, documentReference: "DOC-2026-" + kind, ...extra });
   assert.equal((await sub("NON_PERMANENCE_RISK")).status, 400, "a risk determination must state its buffer percentage");
   assert.equal((await sub("NON_PERMANENCE_RISK", { bufferPercent: 120 })).status, 400);
+  assert.equal((await sub("BASELINE")).status, 400, "a baseline must state its removals per hectare and year");
+  assert.equal((await sub("LEAKAGE")).status, 400, "a leakage determination must state its percentage");
+  assert.equal((await sub("LEAKAGE", { leakagePercent: 101 })).status, 400);
   assert.equal((await env.as("fieldA").post(`/api/projects/${P.id}/determinations`, { kind: "BASELINE", summary: "x".repeat(20), documentReference: "DOC-X" })).status, 403);
   const ids = {};
-  for (const [k, x] of [["BASELINE", {}], ["ADDITIONALITY", {}], ["LEAKAGE", {}], ["NON_PERMANENCE_RISK", { bufferPercent: 20 }]]) { const r = await sub(k, x); assert.equal(r.status, 201, JSON.stringify(r.body)); ids[k] = r.body.determination.id; }
+  for (const [k, x] of [["BASELINE", { baselineTco2eHaYr: 0.5 }], ["ADDITIONALITY", {}], ["LEAKAGE", { leakagePercent: 10 }], ["NON_PERMANENCE_RISK", { bufferPercent: 20 }]]) { const r = await sub(k, x); assert.equal(r.status, 201, JSON.stringify(r.body)); ids[k] = r.body.determination.id; }
   assert.equal((await a.post(`/api/determinations/${ids.BASELINE}/review`, { decision: "ACCEPTED", notes: "Accepted", reviewerOrganization: "Review Org" })).status, 403, "administrators cannot review");
   assert.equal((await v.post(`/api/determinations/${ids.BASELINE}/review`, { decision: "ACCEPTED", notes: "ok" })).status, 400, "notes and organization required");
   for (const id of Object.values(ids)) assert.equal((await v.post(`/api/determinations/${id}/review`, { decision: "ACCEPTED", notes: "Documents reviewed and accepted.", reviewerOrganization: "Independent Verification Body" })).status, 200);
@@ -87,12 +90,14 @@ test("determinations: submitted by the administrator, accepted by a different pe
   assert.equal(list.filter((d) => d.status === "ACCEPTED").length, 4);
 });
 
-test("with an approved methodology and accepted determinations the assessment is issuable: eligible = floor(conservative x (1 - buffer))", async () => {
+test("with an approved methodology and accepted determinations the assessment is issuable, less baseline, leakage and buffer", async () => {
   const c = await env.as("verifier").post(`/api/records/${S.rec.id}/carbon-estimate`);
   const calc = c.body.calculation;
   assert.deepEqual(calc.blockers, []);
   assert.equal(Number(calc.buffer_percent), 20);
-  assert.equal(calc.eligible_credits, Math.floor(Number(calc.conservative_tco2e) * 0.8 + 1e-9));
+  const baseline = 0.5 * calc.inputs.areaHa * calc.inputs.periodYears;
+  assert.ok(baseline > 1);
+  assert.equal(calc.eligible_credits, Math.floor((Number(calc.conservative_tco2e) - baseline) * 0.9 * 0.8 + 1e-9));
   assert.ok(calc.eligible_credits >= 1);
   assert.equal(calc.assessment_no, 2, "recalculation creates a new version; the earlier one is superseded");
   assert.equal((await db.query("SELECT COUNT(*)::int n FROM carbon_calculations WHERE record_id=$1 AND is_current", [S.rec.id])).rows[0].n, 1);
@@ -115,6 +120,19 @@ test("period sequencing: the next assessment starts where the previous ended; ea
   assert.equal(r.status, 409);
   assert.match(r.body.error, /does not extend beyond the previously assessed period/);
   S.rec2 = rec2; S.c2 = c2; S.early = early;
+});
+
+test("rejecting a period without enough canopy does not hand its years to the next survey", async () => {
+  const a = env.as("admin"), v = env.as("verifier");
+  const poor = await verifiedRecord("2026-10-01", { measurements: { ...recordBody(P.id).measurements, canopy_cover_pct: 5 } });
+  const good = await verifiedRecord("2026-11-01"), early = await v.post(`/api/records/${good.id}/carbon-estimate`);
+  assert.equal(early.status, 409); assert.match(early.body.error, new RegExp(poor.code), "the poor survey cannot be left out");
+  const c = (await v.post(`/api/records/${poor.id}/carbon-estimate`)).body.calculation;
+  assert.equal(c.inputs.canopyGatePassed, false); assert.equal(c.eligible_credits, 0);
+  assert.equal((await a.post(`/api/carbon/calculations/${c.id}/approve`, { decision: "REJECTED", notes: "No creditable canopy in this period." })).status, 200);
+  const next = (await v.post(`/api/records/${good.id}/carbon-estimate`)).body.calculation;
+  assert.equal(next.period_start.slice(0, 10), "2026-10-01");
+  assert.ok(next.inputs.previousCumulative.baselineShortfallTCO2e > 0, "the baseline of the poor month is still owed");
 });
 
 test("the database refuses overlapping current assessment periods for a project (no double counting even via direct writes)", async () => {
@@ -143,4 +161,15 @@ test("a changed determination invalidates earlier assessments (buffer changed)",
   const iss = await a.post(`/api/carbon/calculations/${S.c2.id}/issue`);
   assert.equal(iss.status, 422);
   assert.ok(iss.body.details.blockers.some((b) => b.code === "BUFFER_CHANGED"));
+});
+
+test("a changed or unstated leakage amount also invalidates earlier assessments", async () => {
+  const a = env.as("admin"), v = env.as("verifier");
+  const codes = async () => (await a.post(`/api/carbon/calculations/${S.c2.id}/issue`)).body.details.blockers.map((b) => b.code);
+  assert.ok(!(await codes()).includes("LEAKAGE_CHANGED"));
+  const d = (await a.post(`/api/projects/${P.id}/determinations`, { kind: "LEAKAGE", leakagePercent: 25, summary: "Fuelwood collection moved to the next creek.", documentReference: "DOC-2026-LEAK-2" })).body.determination;
+  await v.post(`/api/determinations/${d.id}/review`, { decision: "ACCEPTED", notes: "Revised leakage accepted.", reviewerOrganization: "Independent Verification Body" });
+  assert.ok((await codes()).includes("LEAKAGE_CHANGED"));
+  await db.query("UPDATE project_determinations SET leakage_percent=NULL WHERE id=$1", [d.id]); // as accepted before migration 014
+  assert.ok((await codes()).includes("LEAKAGE_UNSET"));
 });
