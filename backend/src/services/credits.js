@@ -126,7 +126,7 @@ async function requestSignature(kind, key, p) {
   const own = known ? Number((await db.query("SELECT COALESCE(SUM(r.amount),0) AS n FROM credit_reservations r JOIN chain_operations o ON o.id=r.op_id WHERE o.op_ref=$1 AND r.status='ACTIVE'", [known.ref])).rows[0].n) : 0;
   if (a.available + own < p.amount) throw insufficient(a);
   if (!known) {
-    const ins = await db.query("INSERT INTO wallet_requests (ref, idempotency_key, kind, credit_id, actor_id, payload) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (idempotency_key) DO NOTHING RETURNING ref", [p.ref, key, kind, p.creditId, p.actorId, JSON.stringify(p)]);
+    const ins = await db.query("INSERT INTO wallet_requests (ref, idempotency_key, kind, credit_id, actor_id, payload) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING ref", [p.ref, key, kind, p.creditId, p.actorId, JSON.stringify(p)]);
     if (!ins.rows[0]) {
       const winner = (await db.query("SELECT * FROM wallet_requests WHERE idempotency_key=$1 OR ref=$2 LIMIT 1", [key, p.ref])).rows[0];
       if (!winner || canonical(same(winner.payload)) !== canonical(same(p)) || winner.recorded_at != null) {

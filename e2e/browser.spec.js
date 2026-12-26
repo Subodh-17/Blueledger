@@ -150,6 +150,7 @@ const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts(
         if (method === "eth_requestAccounts") return [wallet.address.toLowerCase()];
         if (method === "eth_chainId") return ethers.toQuantity((await chain.getNetwork()).chainId);
         if (method !== "eth_sendTransaction") return { error: { code: 4200, message: method } };
+        if (Number(params[0].chainId) !== Number((await chain.getNetwork()).chainId)) return { error: { code: -32602, message: "the request does not name the network" } };
         asked++; if (decline) return { error: { code: 4001, message: "User rejected" } };
         return (await wallet.sendTransaction({ to: params[0].to, data: params[0].data })).hash;
       });
