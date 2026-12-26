@@ -29,6 +29,7 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-4000}
       DB_HOST: db
+      DB_SSL: "false" # the db container is reached over the private compose network and has no certificate
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-blue_carbon_mrv}
       DB_USER: ${DB_USER:-postgres}
