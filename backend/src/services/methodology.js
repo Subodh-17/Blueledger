@@ -48,14 +48,16 @@ async function submitDetermination(actor, projectId, body) {
   const summary = v.str(body, "summary", { min: 10, max: 4000 });
   const documentReference = v.str(body, "documentReference", { min: 5, max: 500 });
   const bufferPercent = kind === "NON_PERMANENCE_RISK" ? v.num(body, "bufferPercent", { min: 0, max: 99.99 }) : undefined;
+  const baselineRate = kind === "BASELINE" ? v.num(body, "baselineTco2eHaYr", { min: 0, max: 1000 }) : undefined;
+  const leakagePercent = kind === "LEAKAGE" ? v.num(body, "leakagePercent", { min: 0, max: 100 }) : undefined;
   v.done();
   return db.tx(async (c) => {
     const p = await C.getProject(c, projectId, { lock: true });
     const last = (await c.query("SELECT COALESCE(MAX(version),0) AS v FROM project_determinations WHERE project_id=$1 AND kind=$2", [projectId, kind])).rows[0].v;
     await c.query("UPDATE project_determinations SET status='SUPERSEDED' WHERE project_id=$1 AND kind=$2 AND status IN ('SUBMITTED','ACCEPTED')", [projectId, kind]);
-    const { rows } = await c.query(`INSERT INTO project_determinations (project_id, kind, version, summary, document_reference, buffer_percent, submitted_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [projectId, kind, last + 1, summary, documentReference, bufferPercent ?? null, actor.id]);
-    await audit.record(c, { actor, action: "DETERMINATION_SUBMITTED", entityType: "project_determination", entityId: rows[0].id, projectId, newStatus: "SUBMITTED", details: { kind, version: last + 1, documentReference, bufferPercent: bufferPercent ?? null } });
+    const { rows } = await c.query(`INSERT INTO project_determinations (project_id, kind, version, summary, document_reference, buffer_percent, submitted_by, baseline_tco2e_ha_yr, leakage_percent) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [projectId, kind, last + 1, summary, documentReference, bufferPercent ?? null, actor.id, baselineRate ?? null, leakagePercent ?? null]);
+    await audit.record(c, { actor, action: "DETERMINATION_SUBMITTED", entityType: "project_determination", entityId: rows[0].id, projectId, newStatus: "SUBMITTED", details: { kind, version: last + 1, documentReference, bufferPercent: rows[0].buffer_percent == null ? null : Number(rows[0].buffer_percent), baselineTco2eHaYr: rows[0].baseline_tco2e_ha_yr == null ? null : Number(rows[0].baseline_tco2e_ha_yr), leakagePercent: rows[0].leakage_percent == null ? null : Number(rows[0].leakage_percent) } });
     await notify.toRole(c, "VERIFIER", { type: "DETERMINATION_AWAITING_REVIEW", title: `A ${kind.replaceAll("_", " ").toLowerCase()} determination for ${p.code} needs review`, href: `#/projects/${projectId}`, entityType: "project_determination", entityId: rows[0].id, severity: "ACTION", dedupeKey: `det:${rows[0].id}` });
     return rows[0];
   });
@@ -102,6 +104,11 @@ async function issuability(calc, project, c = db) {
     for (const k of def.requiredDeterminations) if (!acc[k]) blockers.push({ code: `DETERMINATION_${k}_MISSING`, detail: `No accepted ${k.replaceAll("_", " ").toLowerCase()} determination for this project` });
     if (acc.NON_PERMANENCE_RISK && calc.buffer_percent != null && Number(acc.NON_PERMANENCE_RISK.buffer_percent) !== Number(calc.buffer_percent))
       blockers.push({ code: "BUFFER_CHANGED", detail: "The accepted buffer percentage changed after this assessment was calculated; recalculate" });
+    for (const [k, col, input] of [["BASELINE", "baseline_tco2e_ha_yr", "baselineTco2eHaYr"], ["LEAKAGE", "leakage_percent", "leakagePercent"]]) {
+      if (!acc[k]) continue;
+      if (acc[k][col] == null) blockers.push({ code: `${k}_UNSET`, detail: `The accepted ${k.toLowerCase()} determination states no amount; submit a new version` });
+      else if (calc.inputs?.[input] == null || Number(calc.inputs[input]) !== Number(acc[k][col])) blockers.push({ code: `${k}_CHANGED`, detail: `The accepted ${k.toLowerCase()} amount changed after this assessment was calculated; recalculate` });
+    }
     if (calc.methodology_hash && def && calc.methodology_hash !== defs.parametersHash(def)) blockers.push({ code: "METHODOLOGY_PARAMETERS_CHANGED", detail: "The methodology parameters changed after this assessment; recalculate" });
   }
   if (!(calc.eligible_credits >= 1)) blockers.push({ code: "NO_ELIGIBLE_QUANTITY", detail: "The assessment yields fewer than 1 whole tonne" });
