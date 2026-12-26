@@ -77,7 +77,9 @@ export async function postIdempotent(ctx, scope, path, body, btn, sign = null) {
     const out = await ctx.run(btn, async () => {
       if (!sign) return api.post(path, body, headers);
       // The server stored the request before the wallet is asked, so a signed transaction is recorded even if this page closes here.
-      const { wallet } = await api.post(`${path}/prepare`, body, headers), txHash = wallet.txHash || await sign(wallet);
+      const { wallet } = await api.post(`${path}/prepare`, body, headers);
+      if (!wallet) return api.post(path, body, headers);
+      const txHash = wallet.txHash || await sign(wallet);
       for (let left = 5; ; left--) {
         try { return await api.post(path, { ...body, txHash }, headers); }
         catch (e) { if (e.details?.code !== "TX_NOT_VISIBLE" || !left) throw e; await new Promise((r) => setTimeout(r, 2000)); }
