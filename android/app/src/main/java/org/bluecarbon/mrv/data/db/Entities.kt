@@ -18,6 +18,25 @@ data class LocalProject(
 )
 
 @Entity(
+    tableName = "user_projects",
+    primaryKeys = ["userId", "projectId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = LocalProject::class,
+            parentColumns = ["id"],
+            childColumns = ["projectId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("projectId"), Index("userId")]
+)
+data class UserProjectCrossRef(
+    val userId: String,
+    val projectId: String,
+    val cachedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
     tableName = "local_records",
     foreignKeys = [
         ForeignKey(
@@ -27,19 +46,21 @@ data class LocalProject(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("projectId")]
+    indices = [Index("projectId"), Index("ownerUserId")]
 )
 data class LocalRecord(
     @PrimaryKey val localId: String,
     val remoteId: String? = null,
+    val ownerUserId: String = "",
+    val clientRef: String = "",
     val projectId: String,
     val projectCode: String,
     val activityType: String = "MONITORING_SURVEY",
     val activityDate: String,
+    val areaHa: Double,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationAccuracyM: Float? = null,
-    val areaHa: Double,
+    val accuracyMeters: Float? = null,
     val ecosystemType: String,
     val methodologyVersion: String,
     val measurementsJson: String,
@@ -59,11 +80,12 @@ data class LocalRecord(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("localRecordId")]
+    indices = [Index("localRecordId"), Index("ownerUserId")]
 )
 data class LocalEvidence(
     @PrimaryKey val id: String,
     val localRecordId: String,
+    val ownerUserId: String = "",
     val filePath: String,
     val fileName: String,
     val mimeType: String,

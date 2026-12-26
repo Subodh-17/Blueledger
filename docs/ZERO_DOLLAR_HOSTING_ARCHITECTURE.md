@@ -21,7 +21,7 @@
                       |  - Edge-cached static SPA                |
                       |  - 100 GB/mo bandwidth                   |
                       |  - Rewrites /api/* to Render backend     |
-                      |  - Canonical: blueledger-sigma.vercel.app|
+                      |  - Canonical: blueledger-nine.vercel.app |
                       +------------------------------------------+
                                            |
                                            | HTTPS / Edge Reverse Proxy
@@ -60,7 +60,7 @@
 | **Database (Option A)** | Render (Free PostgreSQL) | **$0.00** | **No** | 1 GB storage, 256 MB RAM, max 1 free DB per account | **Strict 30-day expiration.** Suspended at day 30; permanently deleted after 14-day grace period. | Cannot be extended without upgrading to paid ($7/mo). |
 | **Database (Option B - Recommended)** | Supabase (Free Tier) | **$0.00** | **No** | 500 MB database storage, 2 free projects per organization | Pauses after **7 days of consecutive inactivity**. Data is **never deleted**; unpauses in 1 click via dashboard. | Spend cap enabled by default ($0.00). Features throttle rather than charge. |
 | **IPFS Storage** | Local / Disabled (`IPFS_PROVIDER=none`) | **$0.00** | **No** | Local filesystem storage | Stored in `/uploads` on the backend ephemeral disk or mock hash. | No external Pinata/Infura API charges. |
-| **Smart Contracts / EVM** | Local EVM (`CHAIN_MODE=local`, `ALLOW_LOCAL_CHAIN=1`) | **$0.00** | **No** | In-memory Hardhat EVM state simulation | Zero on-chain gas costs; no Alchemy/Infura subscription needed. | No live Ethereum mainnet transaction fees. |
+| **Smart Contracts / EVM** | Local EVM (`CHAIN_MODE=local`, `ALLOW_LOCAL_CHAIN=1`) | **$0.00** | **No** | In-memory Hardhat EVM state simulation | Zero on-chain gas costs; no Alchemy/Infura subscription needed. **Production mode refuses this setting:** it needs `CHAIN_MODE=keys` and an external network. | No live Ethereum mainnet transaction fees. |
 | **Email Service** | Outbox (`MAIL_TRANSPORT=outbox`) | **$0.00** | **No** | Internal memory/log queue | Reset tokens printed to logs for demonstration. | No SendGrid/Mailgun charges. |
 
 ---
@@ -69,7 +69,7 @@
 
 ### A. Backend Cold Starts (Render Free Tier)
 - **Behavior:** If no HTTP requests are sent to `blueledger-backend` for 15 minutes, Render places the container in a dormant state to conserve compute.
-- **Impact:** The first request to `https://blueledger-sigma.vercel.app` after 15 minutes of inactivity will experience a 30 to 50-second latency while Render spins up the Node.js container.
+- **Impact:** The first request to `https://blueledger-nine.vercel.app` after 15 minutes of inactivity will experience a 30 to 50-second latency while Render spins up the Node.js container.
 - **Handling:** Subsequent requests respond in normal millisecond latency (< 100 ms).
 - **Tip for Demo/Presentation:** Visit the website or send a `curl https://<your-render-url>/health` 1 minute prior to presenting so the container is already warm.
 
@@ -155,7 +155,7 @@ Once your Render Web Service finishes building:
      "destination": "https://<your-render-domain>/api/:path*"
    }
    ```
-   Or immediately test directly in the browser without redeployment by executing in DevTools console on [blueledger-sigma.vercel.app](https://blueledger-sigma.vercel.app):
+   Or immediately test directly in the browser without redeployment by executing in DevTools console on [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app):
    ```javascript
    localStorage.setItem("API_BASE", "https://<your-render-domain>");
    location.reload();

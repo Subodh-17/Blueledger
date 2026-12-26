@@ -122,7 +122,7 @@ test("transfer during an outage is stored, funds are reserved, and reconciliatio
   assert.equal(bad.status, 503);
   const bal = (await db.query("SELECT balance::float b FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [cid, env.orgs.a])).rows[0].b;
   assert.equal(bal, Number(S.credit.amount_tonnes), "registry balance untouched until the transfer is confirmed");
-  const op = (await db.query("SELECT id, status FROM chain_operations WHERE idempotency_key=$1", [`transfer:${cid}:${key}`])).rows[0];
+  const op = (await db.query("SELECT id, status FROM chain_operations WHERE idempotency_key=$1", [`transfer:${cid}:${env.users.fieldA}:${key}`])).rows[0];
   assert.equal(op.status, "PENDING", "the intent is stored so it is never lost");
   assert.equal((await db.query("SELECT status FROM credit_reservations WHERE op_id=$1", [op.id])).rows[0].status, "ACTIVE", "funds are reserved");
   const sum = await ops.reconcile();

@@ -42,7 +42,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
 const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts().then((t) => t.join(" | "));
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL }); // E2E_CHANNEL=msedge uses the installed Edge
   try {
     // ── fixtures through the API (as the real users) ──
     const adminTok = await tokenFor("admin"), fieldTok = await tokenFor("field"), verTok = await tokenFor("verifier");
@@ -123,14 +123,26 @@ const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts(
       check("an administrator reviews and dismisses it, and the hold is released", (await api(adminTok, "/disputes")).body.disputes[0].status === "DISMISSED");
     });
 
+    await step("an upheld dispute is corrected and resolved in the browser", async () => {
+      const dialog = async (fill) => { await ap.waitForSelector(".modal"); if (fill) await ap.fill("#dlg-r", fill); await ap.click(".modal [data-x=ok]"); };
+      const paused = (yes) => ap.waitForFunction((y) => /Transfers and retirements of this batch are paused/.test(document.body.innerText) === y, yes, { timeout: 10000 });
+      await go(vp, "#/credits/1"); await vp.fill("#dsp-reason", "One tonne was counted twice."); await vp.click("form[data-form=dispute] button[type=submit]"); await vp.waitForSelector(".modal"); await vp.click(".modal [data-x=ok]");
+      await vp.waitForFunction(() => /are paused/.test(document.body.innerText), null, { timeout: 10000 });
+      await go(ap, "#/credits/1"); await paused(true); await ap.click("[data-action=dsp-review]"); await ap.click("[data-action=dsp-decide][data-d=UPHELD]"); await dialog("The double count is confirmed.");
+      await ap.waitForSelector("form[data-form=cancel-credits]"); await ap.fill("#cnc-reason", "Counted twice"); await ap.click("form[data-form=cancel-credits] button[type=submit]"); await dialog();
+      await ap.waitForFunction(() => /Cancelled 1 credit/.test(document.body.innerText), null, { timeout: 15000 });
+      await ap.waitForFunction(() => /Partly cancelled/.test(document.body.innerText), null, { timeout: 10000 }); await ap.click("[data-action=dsp-resolve]"); await dialog("The duplicate credit was cancelled."); await paused(false);
+      check("after the cancellation, resolving releases the remaining credits", (await api(adminTok, "/disputes?status=RESOLVED")).body.disputes.length === 1);
+    });
+
     // ── mobile layout and accessibility, every role ──
     const PAGES = { admin: ["#/overview", "#/projects", "#/assessments", "#/reports", "#/credits", "#/credits/1", "#/administration"], verifier: ["#/overview", "#/review", "#/evidence", "#/reports", `#/records/${record.id}`], field: ["#/overview", "#/field", "#/evidence", "#/reports", `#/records/${record.id}`, "#/credits/1"] };
     for (const who of ["admin", "verifier", "field"]) {
       const M = await newPage(browser, who, { width: 390, height: 844 }, true);
       for (const hash of PAGES[who]) await step(`mobile ${who} ${hash}`, async () => {
         await go(M.page, hash);
-        const m = await M.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, main: !!document.querySelector("#main h1"), burger: !!document.querySelector("[data-action=nav-open]") && getComputedStyle(document.querySelector("[data-action=nav-open]")).display !== "none" }));
-        check(`390 px wide, ${who} ${hash}: no horizontal scrolling, content shown, navigation toggle available`, m.sw <= m.iw + 1 && m.main && m.burger, JSON.stringify(m));
+        const m = await M.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, main: !!document.querySelector("#main h1"), burger: !!document.querySelector("[data-action=nav-open]") && getComputedStyle(document.querySelector("[data-action=nav-open]")).display !== "none" }));
+        check(`390 px wide, ${who} ${hash}: no horizontal scrolling, content shown, navigation toggle available`, m.sw <= 391 && m.main && m.burger, JSON.stringify(m));
         if (["#/reports", "#/evidence"].includes(hash)) await M.page.screenshot({ path: path.join(SHOTS, `mobile-${who}-${hash.replace(/[^a-z]/gi, "")}.png`), fullPage: true });
       });
       await M.ctx.close();

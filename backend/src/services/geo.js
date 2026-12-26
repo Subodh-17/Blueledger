@@ -66,6 +66,22 @@ function selfIntersects(ring) {
 const collinear = (ring) => { const a = ring[0], b = ring.find((p) => p[0] !== a[0] || p[1] !== a[1]); if (!b) return true; return ring.every((p) => Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) <= EPS); };
 const validDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v.slice(0, 10)).toISOString().slice(0, 10) === v.slice(0, 10);
 
+/** Area of a GeoJSON Polygon in hectares (outer ring minus holes), on a sphere. Accurate to about 0.5%. */
+function polygonHectares(polygon) {
+  const rad = Math.PI / 180, R = 6371008.8;
+  const ring = (r) => {
+    let s = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      let dlon = r[i + 1][0] - r[i][0];
+      if (dlon > 180) dlon -= 360; else if (dlon < -180) dlon += 360;
+      s += dlon * rad * (2 + Math.sin(r[i][1] * rad) + Math.sin(r[i + 1][1] * rad));
+    }
+    return Math.abs((s * R * R) / 2);
+  };
+  const [outer, ...holes] = polygon.coordinates;
+  return (ring(outer) - holes.reduce((a, h) => a + ring(h), 0)) / 10000;
+}
+
 function validate(input, { boundary = null, limits = {} } = {}) {
   const L = { ...LIMITS, ...limits };
   const errors = [], warnings = [];
@@ -174,4 +190,4 @@ function validate(input, { boundary = null, limits = {} } = {}) {
   return result({ summary, boundary: bnd });
 }
 
-module.exports = { validate, boundaryPolygons, inBoundary, LIMITS, TYPES };
+module.exports = { polygonHectares, validate, boundaryPolygons, inBoundary, LIMITS, TYPES };

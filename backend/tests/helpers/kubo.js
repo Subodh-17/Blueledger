@@ -21,6 +21,7 @@ const bin = () => {
   return null;
 };
 
+const engine = () => (bin() ? "Kubo node" : "Kubo emulator");
 const available = () => true; // Real binary or protocol-compliant HTTP mock emulator
 
 async function waitUp(port, tries = 80) {
@@ -163,4 +164,4 @@ function start(port = 5101, repo) {
   });
 }
 
-module.exports = { available, start };
+module.exports = { available, engine, start };

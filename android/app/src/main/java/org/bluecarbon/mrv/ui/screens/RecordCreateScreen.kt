@@ -1,11 +1,10 @@
 package org.bluecarbon.mrv.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,17 +15,10 @@ import org.bluecarbon.mrv.data.repository.RecordRepository
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val ALLOWED_ACTIVITIES = listOf(
-    "MONITORING_SURVEY",
-    "PLANTING",
-    "TRANSPLANTING",
-    "MAINTENANCE",
-    "HYDROLOGY_RESTORATION"
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordCreateScreen(
+    ownerUserId: String,
     projectId: String,
     projectCode: String,
     recordRepo: RecordRepository,
@@ -37,15 +29,17 @@ fun RecordCreateScreen(
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     }
 
+    val activityTypes = remember {
+        listOf("MONITORING_SURVEY", "PLANTING", "TRANSPLANTING", "MAINTENANCE", "HYDROLOGY_RESTORATION")
+    }
     var activityType by remember { mutableStateOf("MONITORING_SURVEY") }
+    var activityMenuExpanded by remember { mutableStateOf(false) }
     var activityDate by remember { mutableStateOf(today) }
-    var areaHaText by remember { mutableStateOf("10.0") }
+    var areaHaText by remember { mutableStateOf("") }
     var ecosystemType by remember { mutableStateOf("MANGROVE") }
-    var latitudeText by remember { mutableStateOf("") }
-    var longitudeText by remember { mutableStateOf("") }
-    var canopyCoverText by remember { mutableStateOf("45.0") }
-    var seedlingsText by remember { mutableStateOf("5000") }
-    var observations by remember { mutableStateOf("") }
+    var canopyCoverText by remember { mutableStateOf("") }
+    var seedlingsText by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -55,7 +49,7 @@ fun RecordCreateScreen(
                 title = { Text("New Plot Survey ($projectCode)") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -69,19 +63,31 @@ fun RecordCreateScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Activity Type", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ExposedDropdownMenuBox(
+                expanded = activityMenuExpanded,
+                onExpandedChange = { activityMenuExpanded = !activityMenuExpanded }
             ) {
-                ALLOWED_ACTIVITIES.forEach { act ->
-                    FilterChip(
-                        selected = activityType == act,
-                        onClick = { activityType = act },
-                        label = { Text(act.replace("_", " ")) }
-                    )
+                OutlinedTextField(
+                    value = activityType,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Activity Type") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = activityMenuExpanded) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = activityMenuExpanded,
+                    onDismissRequest = { activityMenuExpanded = false }
+                ) {
+                    activityTypes.forEach { type ->
+                        DropdownMenuItem(
+                            text = { Text(type) },
+                            onClick = {
+                                activityType = type
+                                activityMenuExpanded = false
+                            }
+                        )
+                    }
                 }
             }
 
@@ -95,27 +101,9 @@ fun RecordCreateScreen(
             OutlinedTextField(
                 value = areaHaText,
                 onValueChange = { areaHaText = it },
-                label = { Text("Area (Hectares, >= 0.01)") },
+                label = { Text("Area (Hectares)") },
                 modifier = Modifier.fillMaxWidth()
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = latitudeText,
-                    onValueChange = { latitudeText = it },
-                    label = { Text("Latitude (optional)") },
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = longitudeText,
-                    onValueChange = { longitudeText = it },
-                    label = { Text("Longitude (optional)") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
 
             OutlinedTextField(
                 value = ecosystemType,
@@ -127,21 +115,21 @@ fun RecordCreateScreen(
             OutlinedTextField(
                 value = canopyCoverText,
                 onValueChange = { canopyCoverText = it },
-                label = { Text("Canopy Cover % (e.g. 45.0)") },
+                label = { Text("Canopy Cover %") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = seedlingsText,
                 onValueChange = { seedlingsText = it },
-                label = { Text("Seedlings Planted / Density Count") },
+                label = { Text("Seedlings planted (optional)") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
-                value = observations,
-                onValueChange = { observations = it },
-                label = { Text("Field Observations") },
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Field Notes & Plot Observations") },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
@@ -157,9 +145,7 @@ fun RecordCreateScreen(
                 onClick = {
                     val area = areaHaText.toDoubleOrNull()
                     val canopy = canopyCoverText.toDoubleOrNull()
-                    val seedlings = seedlingsText.toIntOrNull()
-                    val lat = latitudeText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-                    val lon = longitudeText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                    val seedlings = seedlingsText.trim().toIntOrNull()
 
                     if (area == null || area < 0.01) {
                         errorMessage = "Area must be at least 0.01 hectares"
@@ -169,39 +155,36 @@ fun RecordCreateScreen(
                         errorMessage = "Canopy cover must be between 0% and 100%"
                         return@Button
                     }
-                    if (latitudeText.isNotBlank() && (lat == null || lat !in -90.0..90.0)) {
-                        errorMessage = "Latitude must be between -90 and 90"
-                        return@Button
-                    }
-                    if (longitudeText.isNotBlank() && (lon == null || lon !in -180.0..180.0)) {
-                        errorMessage = "Longitude must be between -180 and 180"
+                    if (seedlingsText.isNotBlank() && (seedlings == null || seedlings < 0)) {
+                        errorMessage = "Seedlings planted must be a whole number, or left empty"
                         return@Button
                     }
 
                     errorMessage = null
                     scope.launch {
-                        val measurements = mutableMapOf<String, Any>(
-                            "canopy_cover_pct" to canopy
-                        )
-                        if (seedlings != null && seedlings >= 0) {
-                            measurements["seedlings_planted"] = seedlings
+                        try {
+                            val measurements = mutableMapOf<String, Any>(
+                                "canopy_cover_pct" to canopy
+                            )
+                            if (seedlings != null) measurements["seedlings_planted"] = seedlings
+
+                            val draft = recordRepo.createDraft(
+                                projectId = projectId,
+                                projectCode = projectCode,
+                                activityType = activityType,
+                                activityDate = activityDate.trim(),
+                                areaHa = area,
+                                ecosystemType = ecosystemType.trim().uppercase(),
+                                methodologyVersion = "IPCC-WS2013-T1-v1",
+                                measurements = measurements,
+                                notes = notes.trim().ifBlank { null },
+                                ownerUserId = ownerUserId
+                            )
+
+                            onAttachEvidence(draft.localId)
+                        } catch (e: Exception) {
+                            errorMessage = e.message ?: "Unable to create record"
                         }
-
-                        val draft = recordRepo.createDraft(
-                            projectId = projectId,
-                            projectCode = projectCode,
-                            activityType = activityType,
-                            activityDate = activityDate.trim(),
-                            latitude = lat,
-                            longitude = lon,
-                            areaHa = area,
-                            ecosystemType = ecosystemType.trim().uppercase(),
-                            methodologyVersion = "IPCC-WS2013-T1-v1",
-                            measurements = measurements,
-                            observations = observations.trim().ifBlank { null }
-                        )
-
-                        onAttachEvidence(draft.localId)
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
