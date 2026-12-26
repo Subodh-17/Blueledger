@@ -126,7 +126,8 @@ async function resolve(actor, id, body) {
   }
   const out = await transition(actor, id, { from: ["UPHELD"], to: "RESOLVED", type: "RESOLVED", note: reason.trim(), notRaiser: true });
   const freeze = (await countActive(db, d.credit_id)) === 0 ? await syncFreeze(actor, d.credit_id, id, false, "resolve") : null;
-  return { ...out, ...(freeze ? { onchainFrozen: !freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}) };
+  const latest = (await db.query("SELECT * FROM credit_disputes WHERE id=$1", [id])).rows[0] || out.dispute;
+  return { ...out, dispute: latest, ...(freeze ? { onchainFrozen: !freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}) };
 }
 
 async function withdraw(actor, id, body = {}) {
@@ -139,7 +140,7 @@ async function withdraw(actor, id, body = {}) {
   return {
     ...out,
     dispute: latest,
-    ...(freeze ? { onchainFrozen: false, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}),
+    ...(freeze ? { onchainFrozen: !freeze.synced, freezeTxHash: freeze.txHash, freezeError: freeze.error } : {}),
   };
 }
 

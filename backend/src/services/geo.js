@@ -69,7 +69,15 @@ const validDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}([T ][0-9:.
 /** Area of a GeoJSON Polygon in hectares (outer ring minus holes), on a sphere. Accurate to about 0.5%. */
 function polygonHectares(polygon) {
   const rad = Math.PI / 180, R = 6371008.8;
-  const ring = (r) => { let s = 0; for (let i = 0; i < r.length - 1; i++) s += (r[i + 1][0] - r[i][0]) * rad * (2 + Math.sin(r[i][1] * rad) + Math.sin(r[i + 1][1] * rad)); return Math.abs((s * R * R) / 2); };
+  const ring = (r) => {
+    let s = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      let dlon = r[i + 1][0] - r[i][0];
+      if (dlon > 180) dlon -= 360; else if (dlon < -180) dlon += 360;
+      s += dlon * rad * (2 + Math.sin(r[i][1] * rad) + Math.sin(r[i + 1][1] * rad));
+    }
+    return Math.abs((s * R * R) / 2);
+  };
   const [outer, ...holes] = polygon.coordinates;
   return (ring(outer) - holes.reduce((a, h) => a + ring(h), 0)) / 10000;
 }

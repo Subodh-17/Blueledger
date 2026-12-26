@@ -247,6 +247,7 @@ test("an upheld dispute can be resolved after a cancellation, which releases the
   }
   const ok = await resolve("admin", S.d1.id);
   assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal(ok.body.dispute.status, "RESOLVED"); assert.equal(ok.body.onchainFrozen, false);
+  assert.equal(ok.body.dispute.onchain_frozen, false, "resolve() must return the reloaded dispute row after unfreezing");
   assert.equal(await chain.isBatchFrozen(C.recordChainId(S.a.record)), false);
   assert.equal((await resolve("admin", S.d1.id)).status, 409, "only once");
   const moved = await transfer("fieldA", id);
