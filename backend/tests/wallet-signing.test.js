@@ -162,6 +162,44 @@ test("a holder can sign the same request again after the network dropped or the 
   } finally { await automine(true); cfg.txConfirmTimeoutMs = timeout; cfg.chain.dropGraceMs = grace; }
 });
 
+test("the same request sent several times at once gives one movement to sign", async () => {
+  let k, body;
+  for (let i = 0; i < 8; i++) { // several bursts, because the inserts only sometimes meet
+    k = key(); body = { amount: 1, reason: `Offset of the 2029 report, part ${i}` };
+    const all = await Promise.all(Array.from({ length: 10 }, () => post("buyer", "retire/prepare", body, k)));
+    assert.deepEqual(all.map((r) => r.status), Array(10).fill(200), JSON.stringify(all.map((r) => r.body)));
+    assert.equal(new Set(all.map((r) => r.body.wallet.data)).size, 1);
+    assert.equal((await db.query("SELECT COUNT(*)::int n FROM wallet_requests WHERE idempotency_key LIKE '%' || $1", [k])).rows[0].n, 1);
+  }
+  const other = await post("buyer", "retire/prepare", { ...body, reason: "Another movement, same key" }, k);
+  assert.equal(other.status, 409); assert.equal(other.body.details.code, "IDEMPOTENCY_CONFLICT");
+  assert.equal((await post("buyer", "retire/prepare", body, "x".repeat(300))).status, 400);
+});
+
+test("a movement stopped because the chain shows something else is not continued with a new transaction", async () => {
+  assert.equal((await post("fieldA", "transfer", { amount: 1, toOrgId: env.orgs.buyer }, key())).status, 201);
+  const timeout = cfg.txConfirmTimeoutMs; cfg.txConfirmTimeoutMs = 300;
+  const fee = { maxFeePerGas: ethers.parseUnits("20", "gwei"), maxPriorityFeePerGas: ethers.parseUnits("2", "gwei"), gasLimit: 400000 };
+  try {
+    const body = { amount: 1, reason: "Offset of the 2030 report" }, k = key(), n = await nonce();
+    const { wallet } = (await post("buyer", "retire/prepare", body, k)).body;
+    await automine(false);
+    const first = await sign(wallet, { nonce: n, ...fee }), second = await sign(wallet, { nonce: n + 1, ...fee });
+    assert.equal((await post("buyer", "retire", { ...body, txHash: first }, k)).status, 503);
+    const op = (await db.query("UPDATE chain_operations SET status='FAILED', locked_until=NULL WHERE tx_hash=$1 RETURNING id", [first])).rows[0].id;
+    await db.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,'ON_CHAIN_MISMATCH','{}')", [op]);
+    const r = await post("buyer", "retire", { ...body, txHash: second }, k);
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.details.code, "OPERATION_DIVERGENT");
+    assert.deepEqual((await db.query("SELECT status, tx_hash FROM chain_operations WHERE id=$1", [op])).rows[0], { status: "FAILED", tx_hash: first });
+    // Undo the staged mismatch, so that the movement completes like any other: once, although two transactions were signed.
+    await db.query("DELETE FROM chain_operation_events WHERE op_id=$1 AND event='ON_CHAIN_MISMATCH'", [op]);
+    await db.query("UPDATE chain_operations SET status='SUBMITTED' WHERE id=$1", [op]);
+    await env.provider.send("evm_mine", []);
+    await ops.reconcile();
+    const h = await holding(env.orgs.buyer); assert.equal(h.balance, 1); assert.equal(h.onChainBalance, 1); assert.equal(await reserved(), 0);
+  } finally { await automine(true); cfg.txConfirmTimeoutMs = timeout; }
+});
+
 test("a holder who uses the reference for a different movement is reported, and the requested one is not recorded", async () => {
   assert.equal((await post("fieldA", "transfer", { amount: 1, toOrgId: env.orgs.buyer }, key())).status, 201);
   const { wallet } = (await post("buyer", "retire/prepare", { amount: 1, reason: "Offset of the 2027 report" }, key())).body;

@@ -139,6 +139,9 @@ test("what earlier periods owe is worked out with the baseline accepted now, not
   assert.equal(carbon.baselineOwed([h(0), h(60)], 5), 140);
   assert.equal(carbon.baselineOwed([h(500), h(0)], 5), 100, "a good period does not pay for a later one");
   assert.equal(carbon.baselineOwed([h(0)], null), 0);
+  const exact = { inputs: { areaHa: 1000, periodDays: 100, periodYears: 0.2738 }, result: { lowerBoundTCO2e: 0 } };
+  assert.equal(carbon.baselineOwed([exact], 10), 1000 * 10 * 100 / 365.25, "the exact days count, not the rounded years");
+  assert.equal(carbon.baselineOwed([{ inputs: {}, result: { lowerBoundTCO2e: 5 } }, h(0)], 5), 100, "an entry without area or period changes nothing");
 });
 
 test("baseline and leakage are never defaulted: a missing amount makes nothing eligible", () => {

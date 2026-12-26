@@ -23,5 +23,6 @@ export async function signInWallet(tx) {
     }
     if (Number(await ask("eth_chainId")) !== tx.chainId) throw new Error(`Switch the wallet to network ${tx.chainId} and try again.`);
   }
-  return ask("eth_sendTransaction", [{ from, to: tx.to, data: tx.data }]);
+  // With chainId the wallet itself refuses when the network changes between the check above and the signature.
+  return ask("eth_sendTransaction", [{ from, to: tx.to, data: tx.data, chainId }]);
 }
