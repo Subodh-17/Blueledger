@@ -16,7 +16,10 @@ for (const f of files.filter((f) => f.endsWith(".js"))) {
   if (r.status) errors.push(`syntax error in ${rel(f)}:\n${r.stderr}`);
   const src = fs.readFileSync(f, "utf8");
   for (const m of src.matchAll(/(?:import|from)\s+["'](\.[^"']+)["']/g)) if (!fs.existsSync(path.resolve(path.dirname(f), m[1]))) errors.push(`${rel(f)}: unresolved import ${m[1]}`);
-  if (/https?:\/\/(?!127\.0\.0\.1|localhost)/.test(src.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, "").replace(/https:\/\/tile\.openstreetmap\.org/g, ""))) errors.push(`${rel(f)}: references an external origin`);
+  const allowedSrc = rel(f) === path.join("js", "config.js")
+    ? src.replace(/https:\/\/blueledger-backend-ihtb\.onrender\.com/g, "")
+    : src;
+  if (/https?:\/\/(?!127\.0\.0\.1|localhost)/.test(allowedSrc.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, "").replace(/https:\/\/tile\.openstreetmap\.org/g, ""))) errors.push(`${rel(f)}: references an external origin`);
   if (/\sstyle="/.test(src.replace(/\.style\./g, ""))) errors.push(`${rel(f)}: inline style attribute (blocked by the content security policy)`);
   if (/\son(click|change|submit|error|load|input)=/.test(src)) errors.push(`${rel(f)}: inline event handler (blocked by the content security policy)`);
 }

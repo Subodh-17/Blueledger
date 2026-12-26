@@ -5,8 +5,8 @@ types.setTypeParser(1082, (v) => v);
 const cfg = require("../config").db;
 
 const poolConfig = cfg.connectionString
-  ? { connectionString: cfg.connectionString, ssl: cfg.ssl, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, statement_timeout: 30000, options: "-c timezone=UTC" }
-  : { ...cfg, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, statement_timeout: 30000, options: "-c timezone=UTC" };
+  ? { connectionString: cfg.connectionString, ssl: cfg.ssl, ...(cfg.enableChannelBinding ? { enableChannelBinding: true } : {}), max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, statement_timeout: 30000, options: "-c timezone=UTC" }
+  : { host: cfg.host, port: cfg.port, database: cfg.database, user: cfg.user, password: cfg.password, ssl: cfg.ssl, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, statement_timeout: 30000, options: "-c timezone=UTC" };
 
 const pool = new Pool(poolConfig);
 pool.on("error", (err) => console.error("PostgreSQL pool error:", err.message));
