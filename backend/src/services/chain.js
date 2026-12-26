@@ -26,7 +26,8 @@ class ChainError extends Error {
 function classify(e) {
   const reason = e.reason || e.revert?.args?.[0] || e.shortMessage || e.message || "unknown error";
   if (e instanceof ChainError) return e;
-  if (e.code === "CALL_EXCEPTION" || e.code === "ACTION_REJECTED" || e.code === "INSUFFICIENT_FUNDS" || e.reason) return new ChainError(reason, { permanent: true });
+  if (e.code === "TRANSACTION_REPLACED") return new ChainError(`Transaction was replaced or cancelled (${e.reason || "replaced"})`);
+  if (e.code === "CALL_EXCEPTION" || e.code === "ACTION_REJECTED" || e.code === "INSUFFICIENT_FUNDS" || e.revert) return new ChainError(reason, { permanent: true });
   if (e.code === "TIMEOUT") return new ChainError("Timed out waiting for the blockchain network", { timeout: true });
   return new ChainError(`Blockchain network error: ${reason}`);
 }
@@ -124,10 +125,12 @@ class ChainService {
     await this.ensure();
     return this.mutex.run(async () => {
       try {
-        const signer = this.signerFor(role, wallet);
-        const tx = await this.readContract.connect(signer)[method](...args);
+        const signer = this.signerFor(role, wallet), contract = this.readContract.connect(signer);
+        // Estimate first, so every failure before the actual send is known not to have broadcast anything (notSent).
+        try { await contract[method].estimateGas(...args); } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
+        const tx = await contract[method](...args);
         const from = await signer.getAddress();
-        const info = { hash: tx.hash, from, chainId: this.chainId, contract: this.address };
+        const info = { hash: tx.hash, from, nonce: tx.nonce ?? null, chainId: this.chainId, contract: this.address };
         return { ...info, wait: async (timeoutMs = appCfg.txConfirmTimeoutMs) => {
           try {
             const rc = await tx.wait(cfg.confirmations, timeoutMs);
@@ -135,7 +138,18 @@ class ChainService {
             const blk = await this.provider.getBlock(rc.blockNumber);
             if (!blk || blk.hash !== rc.blockHash) throw new ChainError("The block containing the transaction is no longer part of the canonical chain");
             return { txHash: rc.hash, blockNumber: rc.blockNumber, blockHash: rc.blockHash, gasUsed: rc.gasUsed.toString(), from, chainId: this.chainId, contract: this.address };
-          } catch (e) { throw classify(e); }
+          } catch (e) {
+            if (e.code === "TRANSACTION_REPLACED") {
+              if (e.reason === "repriced" && e.receipt?.hash) {
+                const rep = await this.receiptFor(e.receipt.hash);
+                if (rep.status === "CONFIRMED") return rep;
+                if (rep.status === "FAILED") throw Object.assign(new ChainError("Transaction reverted", { permanent: true }), { txHash: e.receipt.hash });
+                throw Object.assign(new ChainError("Transaction is still pending or awaiting confirmations", { timeout: true }), { txHash: e.receipt.hash });
+              }
+              throw Object.assign(new ChainError(`Transaction was ${e.reason || "replaced"}`, { timeout: true }), { txHash: e.receipt?.hash });
+            }
+            throw classify(e);
+          }
         } };
       } catch (e) { throw classify(e); }
     });
@@ -151,8 +165,10 @@ class ChainService {
         const head = Number(await this.provider.send("eth_blockNumber", [])), num = Number(rc.blockNumber);
         const blk = await this.provider.send("eth_getBlockByNumber", [rc.blockNumber, false]);
         if (!blk || blk.hash !== rc.blockHash) return { status: "UNKNOWN", txHash: hash, reason: "reorganised" };
-        if (rc.status !== "0x1") return { status: "FAILED", txHash: hash, blockNumber: num };
+        // depth guard moved above rc.status check
         if (head - num + 1 < cfg.confirmations) return { status: "PENDING", txHash: hash, confirmations: head - num + 1 };
+        if (rc.status !== "0x1") return { status: "FAILED", txHash: hash, blockNumber: num };
+        // depth guard moved above rc.status check
         return { status: "CONFIRMED", txHash: hash, blockNumber: num, blockHash: rc.blockHash, gasUsed: BigInt(rc.gasUsed).toString(), from: rc.from, chainId: this.chainId, contract: this.address };
       }
       return { status: (await this.provider.send("eth_getTransactionByHash", [hash])) ? "PENDING" : "UNKNOWN", txHash: hash };
@@ -180,10 +196,18 @@ class ChainService {
   async findRefEvent(kind, ref) {
     await this.ensure();
     try {
-      const f = kind === "transfer" ? this.readContract.filters.CreditsTransferred(null, null, null, null, ref) : this.readContract.filters.CreditsRetired(null, null, null, null, ref);
+      if (kind === "retireHashed" && !this.hasEvent("CreditsRetiredHashed")) return null; // older deployments have no hashed retirement
+      const f = kind === "transfer" ? this.readContract.filters.CreditsTransferred(null, null, null, null, ref) : kind === "cancel" ? this.readContract.filters.CreditsCancelled(null, null, null, null, ref)
+        : kind === "retireHashed" ? this.readContract.filters.CreditsRetiredHashed(null, null, null, null, ref) : this.readContract.filters.CreditsRetired(null, null, null, null, ref);
       return (await this.readContract.queryFilter(f, this.deployBlock || 0))[0] || null;
     } catch (e) { throw classify(e); }
   }
+  async findAnyRefEvent(ref) {
+    for (const kind of ["transfer", "retire", "retireHashed", "cancel"]) { const ev = await this.findRefEvent(kind, ref); if (ev) return { kind, event: ev }; }
+    return null;
+  }
+  hasEvent(name) { return Array.isArray(this.abi) && this.abi.some((f) => f.type === "event" && f.name === name); }
+  async nonceOf(address) { await this.ensure(); try { return await this.provider.getTransactionCount(address, "latest"); } catch (e) { throw classify(e); } }
   /** Contract events by name and indexed arguments (null = any), oldest first. Used by recovery to find the transaction behind a state that already holds on-chain. */
   async findEvents(name, ...args) {
     await this.ensure();
@@ -193,7 +217,9 @@ class ChainService {
     await this.ensure();
     try {
       const t = await this.readContract.queryFilter(this.readContract.filters.CreditsTransferred(), this.deployBlock || 0), r = await this.readContract.queryFilter(this.readContract.filters.CreditsRetired(), this.deployBlock || 0), c = await this.readContract.queryFilter(this.readContract.filters.CreditsCancelled(), this.deployBlock || 0);
+      const rh = this.hasEvent("CreditsRetiredHashed") ? await this.readContract.queryFilter(this.readContract.filters.CreditsRetiredHashed(), this.deployBlock || 0) : [];
       return [
+        ...rh.map((e) => ({ kind: "retire", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId })),
         ...t.map((e) => ({ kind: "transfer", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId })),
         ...r.map((e) => ({ kind: "retire", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId })),
         ...c.map((e) => ({ kind: "cancel", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId }))

@@ -46,6 +46,24 @@ test("inconsistencies between embedded and declared data are flagged for the rev
   S.far = far.body.evidence; S.old = old.body.evidence;
 });
 
+test("a file that is also registered under another project is flagged for the reviewer, without naming the other project", async () => {
+  const P2 = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a))).body.project;
+  const recordWith = async (projectId, buf, name) => {
+    const rec = (await f().post("/api/records", recordBody(projectId))).body.record;
+    const r = await up(buf, name, { projectId }, rec.id); assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await f().post(`/api/records/${rec.id}/submit`)).status, 200);
+    return { rec, code: r.body.evidence.code };
+  };
+  const reuseCheck = async (recId) => (await v().get(`/api/records/${recId}`)).body.liveChecks.find((c) => c.id === "evidence_reuse");
+  const buf = jpeg({ lat: 16.9005, lon: 82.2005, takenAt: "2026:06:01 10:00:00" });
+  const first = await recordWith(P.id, buf, "shared.jpg");
+  assert.equal((await reuseCheck(first.rec.id)).passed, true, "one registration is normal");
+  const second = await recordWith(P2.id, buf, "renamed.jpg");
+  const chk = await reuseCheck(second.rec.id);
+  assert.equal(chk.passed, false); assert.equal(chk.blocking, false, "the reviewer decides");
+  assert.ok(chk.detail.includes(second.code)); assert.match(chk.detail, /1 other project/); assert.ok(!chk.detail.includes(first.code));
+});
+
 test("review decisions are appended to an immutable history tied to the exact file hash", async () => {
   assert.equal((await v().post(`/api/evidence/${S.good.id}/review`, { decision: "VERIFIED" })).status, 200);
   assert.equal((await v().post(`/api/evidence/${S.far.id}/review`, { decision: "NEEDS_REVISION", notes: "Embedded location differs from the plot." })).status, 200);

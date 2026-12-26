@@ -1,4 +1,4 @@
-# Multi-stage production Dockerfile for SIH25038 Blue Carbon Registry & MRV
+# Multi-stage production Dockerfile for Blueledger Blue Carbon Registry & MRV
 
 # ── Stage 1: Dependency Assembly ─────────────────────────────────────────────
 FROM node:22-alpine AS builder

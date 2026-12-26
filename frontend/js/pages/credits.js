@@ -1,6 +1,7 @@
 // Carbon assessment (estimates, methodology, approval) and the credit registry (batches, ownership, transfer, retirement).
+import { postIdempotent } from "../api.js";
 import * as disputesUi from "./disputes.js";
-import { html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
+import { RANGE_NOTE, html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
 
 // ───────── carbon assessment ─────────
 // Rendering is driven by the methodology object the server returns (GET /carbon/methodology) and by the stored calculation
@@ -8,7 +9,7 @@ import { html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, page
 const RESULT_ROWS = [["grossTCO2e", "Gross total (all pools, period)"], ["lowerBoundTCO2e", "Lower bound"], ["centralTCO2e", "Central estimate"], ["upperBoundTCO2e", "Upper bound"], ["conservativeTCO2e", "Conservative quantity"], ["bufferPercent", "Buffer deduction", "%"], ["eligibleCredits", "Eligible (whole tonnes, rounded down)", "", 0]];
 const INPUT_LABELS = { areaHa: ["Restored area", "ha"], habitat: ["Habitat"], periodStart: ["Period start"], periodEnd: ["Period end"], periodDays: ["Period length", "days"], periodYears: ["Period length", "years"], survivalRatePct: ["Survival rate", "%"], canopyCoverPct: ["Canopy cover", "%"] };
 const pv = (x) => (x != null && typeof x === "object" && "value" in x ? x.value : x);
-const ci = (x) => (x != null && typeof x === "object" && x.ci ? ` (95% CI ${x.ci.lower} – ${x.ci.upper})` : "");
+const ci = (x) => (x != null && typeof x === "object" && x.ci ? ` (95% CI of the average ${x.ci.lower} – ${x.ci.upper}${x.range ? `; sites ranged ${x.range[0]} – ${x.range[1]}` : ""})` : "");
 function paramValue(p) {
   if (p.value != null) return `${p.value}${ci(p)}`;
   const groups = p.byRegion || p.byEcosystem;
@@ -41,6 +42,7 @@ export async function assessments(ctx, seg, query) {
   return {
     title: "Carbon assessment", crumbs: [["Overview", "#/overview"], ["Carbon assessment"]], lede: "Estimates for verified records, their inputs and assumptions, and approval before credit issuance.",
     body: html`${status}
+      <p class="small muted">${RANGE_NOTE}</p>
       ${priv ? html`<form class="filters" data-form="filters" data-autosubmit aria-label="Filter assessments"><div><label for="approval">Approval status</label><select id="approval" name="approval">${opts(["PENDING", "APPROVED", "REJECTED"].map((s) => [s, label("assessment", s)]), query.approval, "All")}</select></div></form>
       ${table({ caption: "Current carbon assessments", heads: ["Record", "Version", "Central (tCO₂e)", "Conservative (tCO₂e)", "Eligible (whole tonnes)", "Assessed", "Status", "Actions"],
         rows: calcs.calculations.map((c) => [html`<a href="#/records/${c.record_id}">${c.record_code}</a><br><span class="small muted">${c.project_code} · ${name("eco", c.ecosystem_type)}</span>`, html`${c.assessment_no} · <a href="${href({ version: c.methodology_version, page: "" })}">${c.methodology_version}</a>${(c.blockers || []).length ? html`<br><span class="badge warn">${c.blockers.length} issuance blocker${c.blockers.length === 1 ? "" : "s"}</span>` : ""}`, num(c.central_tco2e ?? c.estimate_tco2e), num(c.conservative_tco2e ?? c.low_tco2e), c.eligible_credits, html`${fmtTime(c.calculated_at)}<br><span class="small muted">${c.calculated_by_name}</span>`, html`${badge("assessment", c.approval_status)}${c.approved_by_name ? html`<br><span class="small muted">${c.approved_by_name}</span>` : ""}`,
@@ -66,7 +68,7 @@ export async function registry(ctx, seg, query) {
   ctx.form("filters", (f) => ctx.go(withQuery("credits", { ...formData(f), page: "" })));
   return {
     title: "Credit registry", crumbs: [["Overview", "#/overview"], ["Credit registry"]], lede: "Registry credit batches issued from verified and approved assessments, with ownership, retirement and cancellation.",
-    body: html`${notice("info", "Registry credits record approved quantities for traceability. They are not accredited under an external carbon standard and carry no legal recognition.")}
+    body: html`${notice("info", "Registry credits record approved quantities for traceability. They are not accredited under an external carbon standard and carry no legal recognition. " + RANGE_NOTE)}
       <form class="filters" data-form="filters" data-autosubmit role="search" aria-label="Filter credit batches"><div class="grow"><label for="q">Search</label><input id="q" name="q" type="search" value="${query.q || ""}" placeholder="Batch, project or record code"></div>
         <div><label for="status">Status</label><select id="status" name="status">${opts(["ISSUED", "PARTIALLY_RETIRED", "RETIRED", "PARTIALLY_CANCELLED", "CANCELLED"].map((s) => [s, label("credit", s)]), query.status, "All")}</select></div><div><button type="submit" class="secondary">Apply</button> <a class="btn ghost" href="#/credits">Clear</a></div></form>
       ${table({ caption: "Credit batches", sort: p, sortBase: (k, d) => href({ sort: k, dir: d, page: "" }), heads: [["Batch", "batch"], ["Project", "project"], "Record", "Holder at issuance", ["Quantity (tCO₂e)", "quantity"], "Retired", "Cancelled", "Status", ["Issued", "issued"], "Transaction"],
@@ -92,7 +94,9 @@ async function batch(ctx, id) {
       body: html`<p>${kind === "transfer" ? `Ownership of ${amount} credit(s) in batch ${c.batch_code} moves to ${to?.name}.` : `${amount} credit(s) in batch ${c.batch_code} will be retired. Retirement is permanent and cannot be reversed.`}</p><p class="small muted">The action is signed and recorded on the blockchain network. If the network is unavailable nothing is changed and you can retry.</p>` });
     if (!ok.ok) return;
     const body = kind === "transfer" ? { amount, toOrgId: Number(f.elements.toOrgId.value), fromOrgId: f.elements.fromOrgId ? holder : undefined } : { amount, reason: f.elements.reason.value, fromOrgId: f.elements.fromOrgId ? holder : undefined };
-    const out = await ctx.run(e.submitter, () => ctx.api.post(`/credits/${id}/${kind}`, body));
+    // One key per user and distinct request, kept until it succeeds: a retry after a timeout or reload replays it instead of moving
+    // credits twice, and another user signing in on this tab never picks it up. Only the user id is stored here, never a token.
+    const out = await postIdempotent(ctx, `${id}:${kind}`, `/credits/${id}/${kind}`, body, e.submitter); if (!out) return;
     ctx.toast(`${kind === "transfer" ? "Transfer" : "Retirement"} confirmed${out.tx?.blockNumber != null ? ` in block ${out.tx.blockNumber}` : ""}`); ctx.refresh();
   });
   return {
@@ -101,7 +105,7 @@ async function batch(ctx, id) {
     body: html`${c.is_frozen ? notice("warn", "This credit batch is frozen under dispute on the blockchain contract. Transfers and retirements are restricted until the dispute is resolved.") : ""}
       ${c.status === "CANCELLED" ? notice("warn", "This credit batch has been cancelled on-chain following an upheld dispute and can no longer be transferred or retired.") : ""}
       <div class="grid g2"><section class="card"><h2>Batch</h2><dl class="kv"><dt>Credit type</dt><dd>${c.credit_label} <span class="small muted">(not accredited under an external standard)</span></dd><dt>Project</dt><dd><a href="#/projects/${c.project_id}">${c.project_code}</a></dd><dt>Monitoring record</dt><dd><a href="#/records/${c.record_id}">${c.record_code}</a></dd>
-        <dt>Quantity issued</dt><dd>${num(c.amount_tonnes, 0)} (1 unit = 1 tCO₂e of the approved assessment)</dd><dt>Retired</dt><dd>${num(c.retired_tonnes, 0)}</dd>${Number(c.cancelled_tonnes || 0) > 0 ? html`<dt>Cancelled</dt><dd>${num(c.cancelled_tonnes, 0)}</dd>` : ""}<dt>On-chain state</dt><dd>${c.is_frozen ? html`<span class="badge warn">Frozen on-chain</span>` : html`<span class="badge ok">Active</span>`}</dd><dt>Assessment</dt><dd>version ${c.assessment_no}, ${num(c.estimate_tco2e)} tCO₂e estimated (${c.methodology_version})</dd><dt>Issued</dt><dd>${fmtTime(c.issued_at)}</dd><dt>Block</dt><dd>${c.block_number ?? "—"}</dd><dt>Issuance transaction</dt><dd>${hash(c.tx_hash, 12)}</dd></dl></section>
+        <dt>Quantity issued</dt><dd>${num(c.amount_tonnes, 0)} (1 unit = 1 tCO₂e of the approved assessment)</dd><dt>Basis</dt><dd class="small muted">${RANGE_NOTE}</dd><dt>Retired</dt><dd>${num(c.retired_tonnes, 0)}</dd>${Number(c.cancelled_tonnes || 0) > 0 ? html`<dt>Cancelled</dt><dd>${num(c.cancelled_tonnes, 0)}</dd>` : ""}<dt>On-chain state</dt><dd>${c.is_frozen ? html`<span class="badge warn">Frozen on-chain</span>` : html`<span class="badge ok">Active</span>`}</dd><dt>Assessment</dt><dd>version ${c.assessment_no}, ${num(c.estimate_tco2e)} tCO₂e estimated (${c.methodology_version})</dd><dt>Issued</dt><dd>${fmtTime(c.issued_at)}</dd><dt>Block</dt><dd>${c.block_number ?? "—"}</dd><dt>Issuance transaction</dt><dd>${hash(c.tx_hash, 12)}</dd></dl></section>
       <section class="card"><h2>Current holders</h2>${table({ caption: "Holders", heads: ["Holder", "Wallet address", "Registry balance", "On-chain balance", "Match"], rows: balances.filter((b) => b.balance > 0 || b.onChainBalance > 0).map((b) => [b.name, hash(b.wallet_address, 6), num(b.balance, 0), b.onChainBalance == null ? "Unavailable" : num(b.onChainBalance, 0), b.onChainBalance == null ? badge("tx", "UNKNOWN") : b.onChainBalance === b.balance ? badge("tx", "CONFIRMED") : badge("tx", "FAILED")]), empty: empty("No current holders", "No active balance remains in this batch.") })}
         <p class="small muted">The registry balance is the database record; the on-chain balance is read from the smart contract. They should match.</p></section></div>
     <h2>Issuance, transfer, retirement and cancellation history</h2>${table({ caption: "Credit events", heads: ["When", "Event", "From", "To", "Quantity", "Reason", "Transaction"], rows: events.map((e) => [fmtTime(e.created_at), ({ ISSUED: "Issued", TRANSFERRED: "Transferred", RETIRED: "Retired", CANCELLED: "Cancelled" })[e.event_type] || e.event_type, e.from_org || "—", e.to_org || "—", num(e.amount, 0), e.reason || "—", hash(e.tx_hash, 8)]) })}

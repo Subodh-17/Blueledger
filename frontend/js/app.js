@@ -140,6 +140,7 @@ function renderLogin(msg) {
     <section class="login-form"><h2>Sign in</h2>${msg ? notice("warn", msg) : ""}<form data-form="login" novalidate><div class="fld"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" required></div>
       <div class="fld"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div><div class="field-error" id="login-err" role="alert"></div>
       <p><button type="submit" class="primary">Sign in</button></p></form><p><a href="#/forgot">Forgot your password?</a></p><p><a href="#/verify">Verify a record or credit batch without signing in</a></p>
+      <p class="small muted"><strong>Student prototype.</strong> Not an accredited registry and not run by any government body. Its credits have no legal or market value.</p>
       ${ref ? html`<details><summary>Reference accounts for the local reference dataset</summary><p class="small muted">Available only while reference data is loaded in a non-production environment.</p><ul>${ref.accounts.map((a) => html`<li><button type="button" class="secondary sm" data-action="fill" data-email="${a.email}" data-password="${ref.password}">${name("role", a.role)}: ${a.name}</button></li>`)}</ul></details>` : ""}</section></main>`.s;
   document.title = "Sign in — Blue Carbon Registry";
   forms.login = async (f) => {

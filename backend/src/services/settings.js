@@ -10,6 +10,7 @@ const DEFS = {
   "rateLimit.max": { type: "int", min: 60, max: 100000, def: () => cfg.rateLimit.max, label: "API requests per client per minute", apply: (v) => { cfg.rateLimit.max = v; } },
   "rateLimit.authMax": { type: "int", min: 3, max: 1000, def: () => cfg.rateLimit.authMax, label: "Sign-in and recovery requests per client per minute", apply: (v) => { cfg.rateLimit.authMax = v; } },
   "rateLimit.uploadMax": { type: "int", min: 5, max: 5000, def: () => cfg.rateLimit.uploadMax, label: "Evidence uploads per client per minute", apply: (v) => { cfg.rateLimit.uploadMax = v; } },
+  "rateLimit.publicMax": { type: "int", min: 10, max: 5000, def: () => cfg.rateLimit.publicMax, label: "Public registry and verification requests per client per minute", apply: (v) => { cfg.rateLimit.publicMax = v; } },
   "evidence.maxUploadMb": { type: "int", min: 1, max: 100, def: () => Math.round(cfg.maxUploadBytes / 1048576), label: "Maximum size of one evidence file (MB)", apply: (v) => { cfg.runtimeMaxUploadBytes = v * 1048576; } },
   "evidence.orgQuotaMb": { type: "int", min: 10, max: 1048576, def: () => Math.round(cfg.orgQuotaBytes / 1048576), label: "Evidence storage quota per organization (MB)", apply: (v) => { cfg.orgQuotaBytes = v * 1048576; } },
   "scan.policy": { type: "enum", values: ["off", "optional", "required"], def: () => cfg.scan.policy, label: "Malware scanning policy", apply: (v) => { cfg.scan.policy = v; }, guard: (v) => { if (cfg.isProd && v === "off") throw new HttpError(422, "Malware scanning cannot be switched off in production"); } },

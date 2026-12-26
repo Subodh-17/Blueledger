@@ -1,14 +1,14 @@
 # BlueLedger — Blockchain-Based Blue Carbon Registry and MRV System
 
 Monitoring, reporting and verification (MRV) registry for blue-carbon restoration projects (mangroves, seagrass, salt marsh), with
-on-chain record anchoring and traceable credit issuance, transfer and retirement. Developed against problem statement SIH25038
+on-chain record anchoring and traceable credit issuance, transfer and retirement. Built for coastal blue-carbon MRV workflows
 (Ministry of Earth Sciences, National Centre for Coastal Research).
 
-Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)*
+Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)* · **Hosted copy:** [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app) shows the pages, but it has no database, so sign-in and registry data do not work there (`/health` answers `503`, checked `2026-12-26`).
 
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
-> carbon standard and have no legal recognition. The carbon coefficients in the assessment methodology are **unvalidated placeholders**
-> (see [docs/METHODOLOGY.md](docs/METHODOLOGY.md)). The included reference dataset is **illustrative**: it was not collected in the field,
+> carbon standard and have no legal recognition. The default method uses published IPCC Tier 1 averages that nobody has
+> independently reviewed here; the reference dataset uses **unvalidated placeholders** (see [docs/METHODOLOGY.md](docs/METHODOLOGY.md)). The included reference dataset is **illustrative**: it was not collected in the field,
 > does not describe real restoration outcomes, and is labelled "Illustrative dataset" wherever it appears. Nothing here has been independently
 > security-audited or scientifically reviewed.
 
@@ -17,7 +17,7 @@ Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-
 | Component | Stack | Location |
 |---|---|---|
 | Backend API | Node.js (>=20), Express 4, PostgreSQL (`pg`), `ethers` v6, JWT, `bcryptjs` | [`backend/`](backend/) |
-| Database Schema | PostgreSQL SQL migrations `001`–`011` (`database/migrations/`), seeders | [`database/`](database/) |
+| Database Schema | PostgreSQL SQL migrations `001`–`013` (`database/migrations/`), seeders | [`database/`](database/) |
 | Smart Contracts | Solidity `0.8.20`, Hardhat (`BlueCarbonRegistry.sol`) | [`blockchain/`](blockchain/) |
 | Web Frontend | Vanilla ES modules SPA, hash routing (`#/verify`, etc.), CSS | [`frontend/`](frontend/) |
 | Android Field Client | Kotlin, Jetpack Compose, Room, WorkManager (emulator target `10.0.2.2:4000`) | [`android/`](android/) |
@@ -75,7 +75,7 @@ Browser (vanilla ES-module SPA, responsive) ──REST/JWT──▶ Node.js / Ex
 All permissions are enforced on the server (role checks, organization scoping on every list and detail endpoint). Verification and issuance are also enforced by the smart contract (separation of duties).
 
 ## 4. Requirements
-Node.js ≥ 20, PostgreSQL ≥ 14 (or `docker compose up -d db`; the compose file was not executed in the authoring environment), a modern browser. No Docker or external service is required for the local blockchain network.
+Node.js ≥ 20, PostgreSQL ≥ 14 (or `docker compose up -d db`, which needs `JWT_SECRET` set in the environment or a root `.env`; the compose file was not executed in the authoring environment), a modern browser. No Docker or external service is required for the local blockchain network.
 
 ## 5. Setup
 
@@ -92,11 +92,11 @@ No private key or secret is stored in the repository, returned by the API, or lo
 
 ## 7. Database
 ```bash
-npm run db:migrate      # apply pending migrations (001–011, see database/migrations)
+npm run db:migrate      # apply pending migrations (001–013, see database/migrations)
 npm run db:reset        # DROP SCHEMA public and re-apply (refuses when NODE_ENV=production)
 npm run db:seed         # load the illustrative reference dataset (resets all data; needs the blockchain network)
 ```
-Migrations 004–011 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), and credit cancellation (011).
+Migrations 004–013 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), credit cancellation (011), and the supply conservation constraint (`retired + cancelled <= issued`, 012), and closing an upheld dispute after its credits are cancelled (013).
 Migration 003 renames provenance values, adds the durable `chain_operations` table, credit batch codes, assessment versions and file-metadata columns. The audit log is append-only (database trigger) and hash-chained.
 
 ## 8. Blockchain network and contract
@@ -136,12 +136,12 @@ Sign-in shortcuts are offered on the sign-in page **only when `NODE_ENV` is not 
 ## 12. Testing
 ```bash
 npm test                         # frontend check + contract tests + backend suite
-npm run frontend:check           # modules parse, imports/assets resolve, no external origins / inline styles, wording audit, colour-contrast audit
+npm run frontend:check           # modules parse, imports/assets resolve, no external origins / inline styles, colour-contrast audit
 npm run test:contracts           # Hardhat tests of BlueCarbonRegistry
 DB_PASSWORD=… npm run test:backend   # starts its own local network; RESETS the database named TEST_DB_NAME (default blue_carbon_mrv_test)
 ```
 The backend suite runs against real PostgreSQL and a real local EVM network: the full lifecycle, revision and rejection paths, duplicate-issuance prevention (API and contract), transfers and retirement, role and cross-organization permissions, validation, uploads, rate limiting, password policy, audit immutability and tamper detection, carbon calculation reproducibility and boundaries, public verification, pagination/search, administration, **RPC outage and recovery, failure after on-chain confirmation, idempotent retries and reconciliation, deployment validation**, and **UI workflows with accessibility and wording audits** (the real frontend bundle in jsdom).
-jsdom is not a visual browser: layout, real-device behaviour and map tile rendering are **not** covered by automated tests.
+The default `npm test` backend suite runs UI workflow checks in jsdom (not a visual browser). Real-browser checks are available via `npm run test:e2e` (requires Playwright with Chromium); real-device behaviour and live map tile rendering are **not** covered by automated tests.
 
 ## 13. Failure handling and reconciliation
 PostgreSQL and a blockchain cannot be updated atomically, so this system does not claim to. Each on-chain action is a durable **operation** (`chain_operations`) with an idempotency key and explicit states:
@@ -164,7 +164,7 @@ The Administration → System health page shows the live state of the database, 
 `#/verify` (no sign-in) accepts a record code (`MR-00001`) or credit batch (`CB-00001`), recomputes the record hash from registry data, compares it with the hash anchored on the network, and shows chain ID, contract, block, transaction and credit events. A match proves the stored record is consistent with the anchored hash; it does **not** prove the measurements are true, that carbon was removed, or that any external accreditation exists.
 
 ## 16. Deployment guidance
-Terminate TLS in a reverse proxy; set `NODE_ENV=production`, `TRUST_PROXY=1`, a strong `JWT_SECRET`, a managed PostgreSQL with backups, restricted network access to the RPC endpoint, `CHAIN_MODE=keys` with keys from a secret manager, persistent storage for `UPLOAD_DIR`, and run more than one reconciler only if you accept benign contention (operations are claimed with row locks). The in-memory rate limiter is per process; use a gateway for global limits. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
+Terminate TLS in a reverse proxy; set `NODE_ENV=production`, `TRUST_PROXY` only after the ingress path is fixed and its proxy chain measured and verified (conditions in `backend/.env.example`; otherwise keep `0`), a strong `JWT_SECRET`, a managed PostgreSQL with backups, restricted network access to the RPC endpoint, `CHAIN_MODE=keys` with keys from a secret manager, persistent storage for `UPLOAD_DIR`, and run more than one reconciler only if you accept benign contention (operations are claimed with row locks). The in-memory rate limiter is per process; use a gateway for global limits. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## 17. Security summary
 Server-side role checks and organization scoping; JWTs re-validated against the user table on every request (deactivation takes effect immediately); bcrypt password hashing with a 12-character policy; login throttling and per-route rate limits; strict content-security-policy (no inline scripts or styles); sandboxed, authenticated evidence downloads with file-signature validation; parameterized SQL with escaped search input and whitelisted sort keys; request ids and sanitized error responses (no stack traces); append-only hash-chained audit log; no secrets in the repository or in API responses. Details and gaps: [docs/SECURITY.md](docs/SECURITY.md). No external security audit has been performed.
@@ -182,20 +182,21 @@ Server-side role checks and organization scoping; JWTs re-validated against the 
 | 503 "database is unavailable" | PostgreSQL is unreachable; the API recovers when it returns. |
 
 ## 19. Known limitations and external dependencies
-* Not an accredited registry; credits have no legal standing. Carbon coefficients are unvalidated placeholders.
+* Not an accredited registry; credits have no legal standing. Carbon rates are unreviewed published averages (IPCC method) or unvalidated placeholders (reference dataset). Neither describes a specific site.
 * The default network is a local development network with **custodial signing** (the API signs as service accounts and, locally, as holder accounts). A production design needs verifier and holder wallets signing for themselves.
 * No atomic commit between PostgreSQL and the chain (mitigated as described in §13). The audit hash chain detects tampering but is not itself anchored on-chain.
-* Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`); its default emulator config targets local HTTP `10.0.2.2:4000` on `main`.
+* Browser offline submission sync queue for the web SPA is not implemented (unsent form input stays in session). A native **Kotlin** Android field app (`android/`, Jetpack Compose + Room + WorkManager) exists in this repository (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`). It takes survey photos with its own camera screen, queues it offline and uploads it with the draft. It has been tested by unit tests and on an emulator, not on a real phone; its default configuration targets a local server (`10.0.2.2:4000`).
 * No image analysis of any kind. Embedded metadata is read, nothing is inferred from pixels.
 * Basemap tiles come from a third-party tile server (OpenStreetMap by default; mind its usage policy) and were not loadable in the authoring environment. No PostGIS.
-* UI verified with automated jsdom tests only; no visual inspection in a real browser engine or on real devices.
+* The UI is covered by jsdom tests and a real-browser run (`npm run test:e2e`, Chromium); it has not been checked on real phones.
+* **The hosted site cannot run the workflow.** It has no database or blockchain network behind it, so sign-in and everything after it work only on a local installation. Transfers and retirements also need holder accounts that only the local network provides.
 * Docker Compose file and public-network deployment were not executed.
 
 ## 20. Items requiring scientific or independent review
 Applicable methodology per habitat; sources and uncertainty of sequestration coefficients and soil pools; baseline, additionality and leakage; permanence and buffer governance; monitoring design and minimum survey frequency; independent third-party validation and verification procedures; legal and regulatory status of any credit; security review of the deployed system. Details: [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 
 ## 21. Governance screens and CI coverage
-These screens sit on tested API endpoints (see [`V3-PROGRESS.md`](V3-PROGRESS.md)) and are covered by GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): Smart Contracts & Verification (Hardhat), Backend Test Suite & Migrations (`npm --prefix backend test` against PostgreSQL 16), Frontend Lint & Integrity Checks (`node scripts/check-frontend.js`), Android Field App Build & Unit Tests (`./gradlew test assembleDebug`), and Security & Secret Scan. Interactive real-browser Playwright visual verification, live public-network EVM deployment, and optional ClamAV/Kubo/SMTP integrations remain unverified without external services.
+These screens sit on tested API endpoints and are covered by GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): Smart Contracts & Verification (Hardhat), Backend Test Suite & Migrations (`npm --prefix backend test` against PostgreSQL 16), Frontend Lint & Integrity Checks (`node scripts/check-frontend.js`), Android Field App Build & Unit Tests (`./gradlew test assembleDebug`), and Security & Secret Scan. Live public-network EVM deployment and optional ClamAV/Kubo/SMTP integrations remain unverified without external services.
 
 | Where | What it does | API |
 |---|---|---|
@@ -206,10 +207,10 @@ These screens sit on tested API endpoints (see [`V3-PROGRESS.md`](V3-PROGRESS.md
 | Account menu → Notifications | Notifications created with the events they describe; mark as read. Unread count is included in the bell badge. | `GET /notifications`, `POST /notifications/read` |
 | Sign-in → Forgot your password? | Requests a reset link (answered identically whether or not the account exists) and sets a new password from the emailed link; all sessions are revoked. | `POST /auth/forgot-password`, `POST /auth/reset-password` |
 
-Not yet built: evidence scan / IPFS / provenance detail views, an assessment screen that lists issuance blockers from the methodology rules, the browser offline queue, and a real-browser test suite.
+Not yet built: evidence scan / IPFS / provenance detail views, an assessment screen that lists issuance blockers from the methodology rules, and the browser offline queue.
 
-## SIH25038 status documents
-`docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` (requirement-by-requirement status with files and test evidence), `docs/SIH25038_IMPLEMENTATION_REPORT.md` (what changed, open decisions, remaining work) and `docs/SIH25038_TEST_REPORT.md` (exact commands, counts, skipped and unrun checks). The project is not claimed to be SIH-ready: methodology review, a contract-level reversal path, drone-derived evidence import and real-browser tests remain open.
+## Historical status documents
+`docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` lists each requirement with its status and files. Reports from earlier stages are in [`docs/history/`](docs/history/); some of their claims were later found to be wrong. The project is not production-ready: independent methodology review, drone-derived evidence import and a working hosted deployment remain open.
 
 ## Demonstration journey (automated)
 One automated test walks the whole workflow with distinct users and proves the wrong actor is refused at each stage: onboarding an organization and a collector, field submission with a photo, GeoJSON and species list, anchoring, independent verification, a versioned estimate with disclosed assumptions, approval, issuance (including a crash after the transaction was sent), transfer, dispute and retirement, the audit trail, and NCCR reports with CSV export. All records are labelled illustrative sample data and the estimates use placeholder parameters; this is not validated carbon accounting.

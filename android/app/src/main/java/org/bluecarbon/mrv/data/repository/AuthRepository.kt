@@ -1,151 +1,239 @@
 package org.bluecarbon.mrv.data.repository
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.bluecarbon.mrv.data.api.LoginRequest
 import org.bluecarbon.mrv.data.api.MrvApiService
 import org.bluecarbon.mrv.data.api.UserDto
+import java.util.concurrent.atomic.AtomicLong
 
-internal interface AuthStorage {
-    val isAvailable: Boolean
-    fun getString(key: String): String?
-    fun saveUserSession(token: String, user: UserDto): Boolean
-    fun clear()
-}
+data class AuthSession(
+    val user: UserDto,
+    val token: String,
+    val epoch: Long
+)
 
-private class EncryptedAuthStorage(context: Context) : AuthStorage {
-    private val prefs: SharedPreferences? = run {
-        // Purge any legacy unencrypted fallback file created by earlier versions.
-        try {
-            context.deleteSharedPreferences("mrv_fallback_auth_prefs")
-        } catch (_: Exception) {
-        }
-
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
-            EncryptedSharedPreferences.create(
-                context,
-                "mrv_secure_auth_prefs",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (_: Exception) {
-            // Fail closed: never fall back to plaintext SharedPreferences for JWT storage.
-            null
-        }
-    }
-
-    override val isAvailable: Boolean
-        get() = prefs != null
-
-    override fun getString(key: String): String? = prefs?.getString(key, null)
-
-    override fun saveUserSession(token: String, user: UserDto): Boolean {
-        val target = prefs ?: return false
-        return try {
-            target.edit()
-                .putString("jwt_token", token)
-                .putString("user_id", user.id)
-                .putString("user_email", user.email)
-                .putString("user_name", user.name)
-                .putString("user_role", user.role)
-                .putString("user_org_id", user.organizationId)
-                .putString("user_org_name", user.organization)
-                .commit()
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    override fun clear() {
-        try {
-            prefs?.edit()?.clear()?.apply()
-        } catch (_: Exception) {
-        }
-    }
-}
-
-class AuthRepository internal constructor(
-    private val storage: AuthStorage,
-    private val apiService: MrvApiService
+class AuthRepository(
+    private val store: SecureCredentialStore,
+    private val apiService: MrvApiService,
+    private val onSessionInvalidated: () -> Unit = {}
 ) {
     constructor(
         context: Context,
-        apiService: MrvApiService
-    ) : this(EncryptedAuthStorage(context), apiService)
+        apiService: MrvApiService,
+        onSessionInvalidated: () -> Unit = {}
+    ) : this(
+        store = KeystoreCredentialStore(context),
+        apiService = apiService,
+        onSessionInvalidated = onSessionInvalidated
+    )
+
+    private val sessionLock = Any()
+    private val epochCounter = AtomicLong(1L)
 
     private val _currentUser = MutableStateFlow<UserDto?>(null)
     val currentUser: StateFlow<UserDto?> = _currentUser.asStateFlow()
 
-    val isSecureStorageAvailable: Boolean
-        get() = storage.isAvailable
+    private val _securityNotice = MutableStateFlow<String?>(null)
+    val securityNotice: StateFlow<String?> = _securityNotice.asStateFlow()
 
     init {
-        if (storage.isAvailable) {
-            val token = storage.getString("jwt_token")
-            val email = storage.getString("user_email")
-            val name = storage.getString("user_name")
-            val role = storage.getString("user_role")
-            val id = storage.getString("user_id")
-            val orgId = storage.getString("user_org_id")
-            val orgName = storage.getString("user_org_name")
-
-            if (!token.isNullOrBlank() && !id.isNullOrBlank() && !email.isNullOrBlank()) {
-                _currentUser.value = UserDto(
-                    id = id,
-                    email = email,
-                    name = name ?: "",
-                    role = role ?: "FIELD_USER",
-                    organizationId = orgId,
-                    organization = orgName
-                )
+        synchronized(sessionLock) {
+            val token = store.getToken()
+            val user = if (!token.isNullOrBlank()) store.getUser() else null
+            if (!token.isNullOrBlank() && user != null && user.id.isNotBlank()) {
+                _currentUser.value = user
+            } else {
+                _currentUser.value = null
+                if (!token.isNullOrBlank() || user != null) {
+                    // Partial/corrupted credential state: fail closed and clear everything.
+                    store.clear()
+                }
             }
+            _securityNotice.value = store.lastSecurityError()
         }
     }
 
-    fun getToken(): String? = if (storage.isAvailable) storage.getString("jwt_token") else null
+    val currentEpoch: Long
+        get() = epochCounter.get()
+
+    fun currentUserIdOrNull(): String? = synchronized(sessionLock) {
+        _currentUser.value?.id?.takeIf { it.isNotBlank() }
+    }
+
+    fun getToken(): String? = synchronized(sessionLock) {
+        val token = store.getToken()
+        if (token == null && _currentUser.value != null) {
+            epochCounter.incrementAndGet()
+            _currentUser.value = null
+            onSessionInvalidated()
+        }
+        // Only surface a NEW storage error; never wipe a pending notice (e.g. "session expired") on a read.
+        store.lastSecurityError()?.let { _securityNotice.value = it }
+        token
+    }
+
+    fun getActiveSession(): AuthSession? = synchronized(sessionLock) {
+        if (!store.isAvailable()) return null
+        val token = store.getToken()
+        val user = store.getUser() ?: _currentUser.value
+        if (token.isNullOrBlank() || user == null || user.id.isBlank()) {
+            if (_currentUser.value != null) {
+                epochCounter.incrementAndGet()
+                _currentUser.value = null
+                onSessionInvalidated()
+            }
+            store.lastSecurityError()?.let { _securityNotice.value = it }
+            return null
+        }
+        if (_currentUser.value != user) {
+            _currentUser.value = user
+        }
+        return AuthSession(user = user, token = token, epoch = epochCounter.get())
+    }
+
+    fun isSessionValid(expectedUserId: String, expectedEpoch: Long): Boolean = synchronized(sessionLock) {
+        if (expectedUserId.isBlank()) return false
+        if (!store.isAvailable()) return false
+        if (epochCounter.get() != expectedEpoch) return false
+        val current = _currentUser.value ?: return false
+        if (current.id != expectedUserId) return false
+        return !store.getToken().isNullOrBlank()
+    }
 
     val isLoggedIn: Boolean
-        get() = !getToken().isNullOrBlank()
+        get() = synchronized(sessionLock) {
+            store.isAvailable() && !getToken().isNullOrBlank() && _currentUser.value != null
+        }
+
+    val isSecureStorageAvailable: Boolean
+        get() = store.isAvailable()
 
     suspend fun login(email: String, pass: String): Result<UserDto> {
-        if (!storage.isAvailable) {
-            return Result.failure(
-                SecurityException("Encrypted credential storage is unavailable; cannot sign in safely.")
-            )
+        if (!store.isAvailable()) {
+            val msg = store.lastSecurityError()
+                ?: "Android Keystore credential storage is unavailable. Sign-in disabled."
+            _securityNotice.value = msg
+            return Result.failure(SecureStorageUnavailableException(msg))
         }
+
         return try {
             val res = apiService.login(LoginRequest(email.trim(), pass))
             if (res.isSuccessful && res.body() != null) {
                 val body = res.body()!!
-                if (!storage.saveUserSession(body.token, body.user)) {
-                    storage.clear()
-                    _currentUser.value = null
-                    return Result.failure(
-                        SecurityException("Failed to persist session token in encrypted storage.")
-                    )
+                if (body.token.isBlank()) {
+                    return Result.failure(Exception("Server returned an empty session token."))
                 }
-                _currentUser.value = body.user
+                if (body.user.id.isBlank()) {
+                    return Result.failure(Exception("Server returned an invalid user profile without id."))
+                }
+                synchronized(sessionLock) {
+                    // New epoch: any worker pinned to an earlier session fails its sessionCheck from here on.
+                    // Login does not call onSessionInvalidated; sync is scheduled afresh by the caller.
+                    epochCounter.incrementAndGet()
+                    store.putSession(body.token, body.user)
+                    _currentUser.value = body.user
+                    _securityNotice.value = null
+                }
                 Result.success(body.user)
             } else {
                 Result.failure(Exception("Authentication failed (HTTP ${res.code()})"))
             }
+        } catch (e: SecureStorageUnavailableException) {
+            synchronized(sessionLock) {
+                epochCounter.incrementAndGet()
+                store.clear()
+                _currentUser.value = null
+                _securityNotice.value = e.message
+                onSessionInvalidated()
+            }
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    /**
+     * Verifies the stored session against GET /api/auth/me and refreshes the cached user profile.
+     * Clears local credentials immediately if the server rejects the token (401/403) or if user id changed.
+     */
+    suspend fun refreshSession(): Result<UserDto> {
+        val snapshot = getActiveSession() ?: run {
+            _currentUser.value = null
+            return Result.failure(IllegalStateException("No active session"))
+        }
+        return try {
+            val res = apiService.getMe()
+            if (res.isSuccessful && res.body() != null) {
+                val freshUser = res.body()!!.user
+                synchronized(sessionLock) {
+                    if (epochCounter.get() != snapshot.epoch) {
+                        return Result.failure(IllegalStateException("Session changed during refresh"))
+                    }
+                    if (freshUser.id != snapshot.user.id || freshUser.id.isBlank()) {
+                        clearSessionLocked("Session identity mismatch; please sign in again.")
+                        return Result.failure(SecurityException("Authenticated user mismatch"))
+                    }
+                    store.putSession(snapshot.token, freshUser)
+                    _currentUser.value = freshUser
+                    _securityNotice.value = null
+                }
+                Result.success(freshUser)
+            } else if (res.code() == 401 || res.code() == 403) {
+                logout()
+                Result.failure(SecurityException("Session revoked or expired (HTTP ${res.code()})"))
+            } else {
+                Result.failure(Exception("Session check failed (HTTP ${res.code()})"))
+            }
+        } catch (e: SecureStorageUnavailableException) {
+            synchronized(sessionLock) {
+                clearSessionLocked(e.message)
+            }
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun logoutAndRevoke() {
+        val snapshot = getActiveSession()
+        // Order: (1) best-effort server revocation, which needs the still-stored token; (2) local clear, which
+        // bumps the session epoch, wipes the Keystore store and cancels sync via onSessionInvalidated.
+        // Callers (MainActivity) cancel sync BEFORE calling this, so no worker uses the token during step (1),
+        // and pinned workers abort at their next sessionCheck once the epoch changes in step (2).
+        val hadToken = snapshot != null
+        if (hadToken) {
+            // Best-effort server-side session revocation using the outgoing token before clearing.
+            runCatching { apiService.logout() }
+        }
+        logout()
+    }
+
     fun logout() {
-        storage.clear()
+        synchronized(sessionLock) {
+            clearSessionLocked(store.lastSecurityError())
+        }
+    }
+
+    /**
+     * Called when the server rejects the stored token outside the UI (e.g. HTTP 401 during background sync).
+     * Clears the dead credentials so the UI returns to sign-in, stops pending sync work, and leaves
+     * owner-scoped queued records untouched on this device.
+     */
+    fun expireSession(reason: String, expectedEpoch: Long? = null) {
+        synchronized(sessionLock) {
+            if (expectedEpoch != null && epochCounter.get() != expectedEpoch) return
+            clearSessionLocked(reason)
+        }
+    }
+
+    private fun clearSessionLocked(notice: String?) {
+        epochCounter.incrementAndGet()
+        store.clear()
         _currentUser.value = null
+        _securityNotice.value = notice ?: store.lastSecurityError()
+        onSessionInvalidated()
     }
 }
