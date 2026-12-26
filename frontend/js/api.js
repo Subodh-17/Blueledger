@@ -25,11 +25,12 @@ const apiUrl = (path) => `${getApiBase()}/api${path}`;
 
 function fail(res, data) {
   const d = data?.details;
-  const detail = d && !d.operationId && !d.txHash ? " — " + (d.failed ? d.failed.map((f) => f.detail).join("; ") : Object.entries(d).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("; ")) : "";
+  const shown = d && !d.operationId && !d.txHash ? Object.entries(d).filter(([k]) => k !== "code") : [];
+  const detail = d && !d.operationId && !d.txHash && shown.length ? " — " + (d.failed ? d.failed.map((f) => f.detail).join("; ") : shown.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("; ")) : "";
   return Object.assign(new Error((data?.error || `Request failed (${res.status})`) + detail), { status: res.status, details: d, requestId: data?.requestId });
 }
-async function request(method, path, body) {
-  const headers = {}; const t = getToken();
+async function request(method, path, body, extra) {
+  const headers = { ...extra }; const t = getToken();
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   let res;
@@ -43,7 +44,7 @@ const qs = (o) => { const p = new URLSearchParams(Object.entries(o || {}).filter
 
 export const api = {
   get: (p, query) => request("GET", p + qs(query)),
-  post: (p, b) => request("POST", p, b || {}), put: (p, b) => request("PUT", p, b), patch: (p, b) => request("PATCH", p, b),
+  post: (p, b, headers) => request("POST", p, b || {}, headers), put: (p, b) => request("PUT", p, b), patch: (p, b) => request("PATCH", p, b),
   delete: (p, b) => request("DELETE", p, b || {}),
   /** Multipart upload with progress callback (0-100). */
   upload(path, form, onProgress) {
@@ -63,3 +64,21 @@ export const api = {
     return URL.createObjectURL(await res.blob());
   },
 };
+
+/** Send a mutating ledger request with a user-scoped pending idempotency key; preserve it across ambiguous retries and retire it once confirmed or rejected. */
+export async function postIdempotent(ctx, scope, path, body, btn) {
+  const uid = ctx.user?.id;
+  if (!uid) { ctx.toast("Your session has ended. Sign in again to continue.", "error"); return null; }
+  const slot = `bcr_idem:${uid}:${scope}:${JSON.stringify(body)}`;
+  const key = sessionStorage.getItem(slot) || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  sessionStorage.setItem(slot, key);
+  try {
+    const out = await ctx.run(btn, () => api.post(path, body, { "idempotency-key": key }));
+    sessionStorage.removeItem(slot);
+    return out;
+  } catch (e) {
+    const keep = e.network || !e.status || e.status >= 500 || e.status === 401 || e.status === 429 || (e.status === 409 && e.details?.code === "OPERATION_IN_PROGRESS");
+    if (!keep) sessionStorage.removeItem(slot);
+    throw e;
+  }
+}

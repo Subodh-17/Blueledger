@@ -31,7 +31,7 @@ async function setup() {
   const call = async (method, path, { token, body, form } = {}) => {
     const headers = {};
     if (token) headers.authorization = `Bearer ${token}`;
-    if (method === "POST" && /\/credits\/\d+\/(transfer|retire)$/.test(path)) headers["idempotency-key"] = crypto.randomUUID();
+    if (method === "POST" && /\/credits\/\d+\/(transfer|retire|cancel)$/.test(path)) headers["idempotency-key"] = crypto.randomUUID();
     let payload;
     if (form) payload = form; else if (body !== undefined) { headers["content-type"] = "application/json"; payload = JSON.stringify(body); }
     const res = await fetch(base + path, { method, headers, body: payload });

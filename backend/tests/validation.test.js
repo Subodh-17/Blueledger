@@ -8,6 +8,46 @@ let env, P;
 test.before(async () => { env = await setup(); P = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a))).body.project; });
 test.after(async () => { await env.close(); });
 
+test("a project may not declare more area than its mapped boundary", async () => {
+  const a = env.as("admin"), d = 0.005;                                       // about 1.1 km x 1.06 km = 118 ha at 16.9 N
+  const box = (holes = []) => ({ type: "Polygon", coordinates: [[[82.2 - d, 16.9 - d], [82.2 + d, 16.9 - d], [82.2 + d, 16.9 + d], [82.2 - d, 16.9 + d], [82.2 - d, 16.9 - d]], ...holes] });
+  const post = (areaHectares, geometry) => a.post("/api/projects", projectBody(env.orgs.a, { areaHectares, geometry }));
+  const big = await post(100000, box());
+  assert.equal(big.status, 400); assert.match(JSON.stringify(big.body), /larger than the mapped boundary \(118\.\d ha\)/);
+  assert.equal((await post(118, box())).status, 201);
+  assert.equal((await post(20, box())).status, 201, "only part of the mapped land may be restored");
+  const h = 0.004, hole = [[82.2 - h, 16.9 - h], [82.2 + h, 16.9 - h], [82.2 + h, 16.9 + h], [82.2 - h, 16.9 + h], [82.2 - h, 16.9 - h]];
+  assert.equal((await post(118, box([hole]))).status, 400, "a hole is not project area");
+  const bowtie = { type: "Polygon", coordinates: [[[82.1, 16.8], [82.2, 16.9], [82.2, 16.8], [82.1, 16.9], [82.1, 16.8]]] };
+  assert.equal((await post(1, bowtie)).status, 400);
+  assert.equal((await post(1, { type: "Polygon", coordinates: [["x", "y", "z", "w"]] })).status, 400);
+
+  // Oversized ring (>1500 vertices) skips self-intersection check in geo.validate and must be refused for project boundaries.
+  const spiral = [];
+  for (let i = 0; i < 1504; i++) {
+    const t = i / 4;
+    const corner = i % 4;
+    const r = 0.001 + t * 0.000001;
+    spiral.push([82.2 + (corner === 1 || corner === 2 ? r : -r), 16.9 + (corner >= 2 ? r : -r)]);
+  }
+  spiral.push(spiral[0]);
+  const tooMany = await post(10, { type: "Polygon", coordinates: [spiral] });
+  assert.equal(tooMany.status, 400);
+  assert.match(JSON.stringify(tooMany.body), /max 1500/);
+
+  // Hole larger than outer ring must fail as an invalid boundary, not with a negative mapped area.
+  const bigHole = [[82.2 - 0.01, 16.9 - 0.01], [82.2 + 0.01, 16.9 - 0.01], [82.2 + 0.01, 16.9 + 0.01], [82.2 - 0.01, 16.9 + 0.01], [82.2 - 0.01, 16.9 - 0.01]];
+  const neg = await post(1, box([bigHole]));
+  assert.equal(neg.status, 400);
+  assert.match(JSON.stringify(neg.body), /no positive net area/);
+
+  // Antimeridian-crossing polygon should compute its true small area (~1.2 ha), not wrap ~359.998 degrees.
+  const { polygonHectares } = require("../src/services/geo");
+  const cross = { type: "Polygon", coordinates: [[[179.9995, 0], [-179.9995, 0], [-179.9995, 0.001], [179.9995, 0.001], [179.9995, 0]]] };
+  const crossHa = polygonHectares(cross);
+  assert.ok(crossHa > 1 && crossHa < 2, `expected ~1.2 ha across antimeridian, got ${crossHa}`);
+});
+
 test("authentication: bad credentials, missing/garbled token, deactivated users", async () => {
   assert.equal((await env.anon.post("/api/auth/login", { email: "admin@test.invalid", password: "wrong-password" })).status, 401);
   assert.equal((await env.anon.post("/api/auth/login", {})).status, 400);

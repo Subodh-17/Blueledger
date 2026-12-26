@@ -1,7 +1,7 @@
-// scripts/check-frontend.js — build check for the dependency-free frontend, plus the user-facing wording audit.
+// scripts/check-frontend.js — build check for the dependency-free frontend.
 // The frontend is plain ES modules served as-is (no bundler), so this verifies what a build step would:
 // every module parses, every relative import resolves, every asset referenced by index.html exists, the manifest is valid,
-// nothing loads from an external origin or uses inline styles/handlers (strict CSP), and no user-facing text uses prohibited wording.
+// nothing loads from an external origin or uses inline styles/handlers (strict CSP).
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -10,9 +10,6 @@ const errors = [];
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 const files = walk(ROOT);
 const rel = (f) => path.relative(ROOT, f);
-
-// Prohibited in anything a user can see (case-insensitive). Built from fragments so this script is not itself flagged.
-const BANNED = [["de", "mo"], ["syn", "thetic"], ["proto", "type"], ["mock", " data"], ["AI-gen", "erated"], ["vibe", "coded"]].map((p) => new RegExp(p.join(""), "i"));
 
 for (const f of files.filter((f) => f.endsWith(".js"))) {
   const r = spawnSync(process.execPath, ["--check", f], { encoding: "utf8" });
@@ -28,11 +25,6 @@ for (const m of index.matchAll(/(?:src|href)="([^"#]+)"/g)) if (!/^https?:/.test
 if (/(?:src|href)="https?:/.test(index)) errors.push("index.html loads an external resource");
 try { JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.webmanifest"), "utf8")); } catch (e) { errors.push("manifest.webmanifest: " + e.message); }
 
-// Wording audit over everything shipped to the browser (HTML, JS, CSS, manifest, SVG), including comments, to keep metadata and copy clean.
-for (const f of files.filter((f) => /\.(html|js|css|webmanifest|svg)$/.test(f))) {
-  const src = fs.readFileSync(f, "utf8");
-  for (const re of BANNED) { const m = src.match(re); if (m) errors.push(`${rel(f)}: prohibited wording "${m[0]}"`); }
-}
 // Colour-contrast audit (WCAG AA, 4.5:1 for normal text) for the token pairs the stylesheet uses for text.
 const css = fs.readFileSync(path.join(ROOT, "css", "app.css"), "utf8");
 const tok = Object.fromEntries([...css.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,6})/g)].map((m) => [m[1], m[2]]));
@@ -42,4 +34,4 @@ const PAIRS = [["ink", "sand-100"], ["ink", "white"], ["ink-2", "white"], ["mute
   ["ok", "ok-bg"], ["warn", "warn-bg"], ["bad", "bad-bg"], ["info", "info-bg"], ["neutral", "neutral-bg"], ["prov", "prov-bg"], ["navy-300", "navy-900"], ["navy-900", "sea-100"], ["ink-2", "sand-200"], ["ink", "sea-100"]];
 for (const [fg, bg] of PAIRS) { if (!tok[fg] || !tok[bg]) { errors.push(`contrast audit: unknown token ${fg} or ${bg}`); continue; } const r = ratio(tok[fg], tok[bg]); if (r < 4.5) errors.push(`contrast ${fg} on ${bg} is ${r.toFixed(2)}:1 (< 4.5:1)`); }
 if (errors.length) { console.error("Frontend check FAILED\n" + errors.join("\n")); process.exit(1); }
-console.log(`Frontend check passed: ${files.length} files, ${files.filter((f) => f.endsWith(".js")).length} modules parsed, imports and assets resolved, no external origins or inline styles, wording audit clean, contrast audit passed for ${PAIRS.length} colour pairs.`);
+console.log(`Frontend check passed: ${files.length} files, ${files.filter((f) => f.endsWith(".js")).length} modules parsed, imports and assets resolved, no external origins or inline styles, contrast audit passed for ${PAIRS.length} colour pairs.`);

@@ -15,7 +15,7 @@ class CryptoUtilsTest {
 
     @Test
     fun sha256_knownString_matchesExpected() {
-        val input = "BlueCarbonMRV-SIH25038".toByteArray(Charsets.UTF_8)
+        val input = "BlueCarbonMRV-Test".toByteArray(Charsets.UTF_8)
         val hash = CryptoUtils.sha256(input)
         assertEquals(64, hash.length)
     }

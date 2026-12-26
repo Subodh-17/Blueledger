@@ -1,4 +1,15 @@
-# Carbon assessment methodology (`ILLUSTRATIVE-BC-v1`)
+# Carbon assessment methodology
+
+Two methods exist. Real projects use `IPCC-WS2013-T1-v1`. The reference dataset uses `ILLUSTRATIVE-BC-v1`.
+
+## `IPCC-WS2013-T1-v1` (default)
+Tier 1 of the IPCC 2013 Wetlands Supplement, chapter 4. Each parameter records its table, page, sample size and published 95% confidence interval in `backend/src/methodology/definitions.js`. Status: **pending independent review**. No credits can be issued until a review and the required determinations are recorded.
+
+- **The range is not the accuracy of a site.** The low and high values come from the confidence interval of published regional or world averages. Real sites vary far more.
+- **Field readings barely change the result.** Habitat, climate region, area and dates drive it. Canopy cover only has to reach 10%. Survival rate is recorded but does not change the tonnage.
+- Baseline, additionality and leakage are recorded as judgements. No quantity is subtracted for them. Methane and nitrous oxide are not included.
+
+## `ILLUSTRATIVE-BC-v1` (reference dataset only)
 
 **Status: illustrative.** The software provides a transparent, reproducible calculation structure. The coefficients are placeholders carried over from earlier project code; no published source is attached to them. They must be replaced by a reviewed methodology before any claim is made outside this system.
 
