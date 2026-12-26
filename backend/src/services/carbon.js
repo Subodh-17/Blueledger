@@ -42,7 +42,13 @@ const variantValue = (p, key, variant, byKey) => {
 };
 
 /** Baseline removals of earlier periods that those periods did not reach, at the baseline accepted now (it may have been unset or different then). */
-const baselineOwed = (history, rate) => history.reduce((owed, h) => (h.result?.lowerBoundTCO2e == null ? owed : Math.max(0, owed + Number(rate || 0) * h.inputs.areaHa * h.inputs.periodYears - h.result.lowerBoundTCO2e)), 0);
+const baselineOwed = (history, rate) => history.reduce((owed, h) => {
+  if (h?.result?.lowerBoundTCO2e == null) return owed;
+  const area = Number(h?.inputs?.areaHa);
+  const yrs = h?.inputs?.periodDays != null ? Number(h.inputs.periodDays) / 365.25 : Number(h?.inputs?.periodYears);
+  if (!Number.isFinite(area) || !Number.isFinite(yrs) || area < 0 || yrs < 0) return owed;
+  return Math.max(0, owed + Number(rate || 0) * area * yrs - h.result.lowerBoundTCO2e);
+}, 0);
 
 // ── IPCC 2013 Wetlands Supplement Tier 1 ───────────────────────────────────
 function estimateIpcc(def, { project, record, period, previous }) {

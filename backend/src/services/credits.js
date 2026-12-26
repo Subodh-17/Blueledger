@@ -113,9 +113,10 @@ const moved = (creditId, kind, amount, out) => ({ creditId, event: kind, amount,
 
 /** What the holder has to sign, or { txHash } when this movement is already on-chain. An open request for the same movement is reused, so it can never be executed twice. */
 async function requestSignature(kind, key, p) {
+  if (key && String(key).length > 200) throw new HttpError(400, "Idempotency-Key must be 200 characters or fewer.");
   const same = ({ ref: _ref, ...rest }) => rest;
-  const known = (await db.query("SELECT * FROM wallet_requests WHERE ref=$1 OR (recorded_at IS NULL AND kind=$2 AND actor_id=$3 AND payload - 'ref' = $4::jsonb) ORDER BY (ref=$1) DESC, created_at LIMIT 1",
-    [p.ref, kind, p.actorId, JSON.stringify(same(p))])).rows[0];
+  const known = (await db.query("SELECT * FROM wallet_requests WHERE ref=$1 OR idempotency_key=$2 OR (recorded_at IS NULL AND kind=$3 AND actor_id=$4 AND payload - 'ref' = $5::jsonb) ORDER BY (ref=$1) DESC, (idempotency_key=$2) DESC, created_at LIMIT 1",
+    [p.ref, key, kind, p.actorId, JSON.stringify(same(p))])).rows[0];
   if (known && canonical(same(known.payload)) !== canonical(same(p))) throw new HttpError(409, "This request identity was already used for a different movement", { code: "IDEMPOTENCY_CONFLICT" });
   const wallet = await moves.prepare(kind, known ? known.payload : p);
   if (wallet.txHash) return wallet;
@@ -124,7 +125,16 @@ async function requestSignature(kind, key, p) {
   // Credits already reserved for this very request are its own: the holder may have to sign again after the network dropped the first transaction.
   const own = known ? Number((await db.query("SELECT COALESCE(SUM(r.amount),0) AS n FROM credit_reservations r JOIN chain_operations o ON o.id=r.op_id WHERE o.op_ref=$1 AND r.status='ACTIVE'", [known.ref])).rows[0].n) : 0;
   if (a.available + own < p.amount) throw insufficient(a);
-  if (!known) await db.query("INSERT INTO wallet_requests (ref, idempotency_key, kind, credit_id, actor_id, payload) VALUES ($1,$2,$3,$4,$5,$6)", [p.ref, key, kind, p.creditId, p.actorId, JSON.stringify(p)]);
+  if (!known) {
+    const ins = await db.query("INSERT INTO wallet_requests (ref, idempotency_key, kind, credit_id, actor_id, payload) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (idempotency_key) DO NOTHING RETURNING ref", [p.ref, key, kind, p.creditId, p.actorId, JSON.stringify(p)]);
+    if (!ins.rows[0]) {
+      const winner = (await db.query("SELECT * FROM wallet_requests WHERE idempotency_key=$1 OR ref=$2 LIMIT 1", [key, p.ref])).rows[0];
+      if (!winner || canonical(same(winner.payload)) !== canonical(same(p)) || winner.recorded_at != null) {
+        throw new HttpError(409, "This request identity was already used for a different or completed movement", { code: "IDEMPOTENCY_CONFLICT" });
+      }
+      return moves.prepare(kind, winner.payload);
+    }
+  }
   return wallet;
 }
 
@@ -140,7 +150,7 @@ async function recordSigned(request, tx) {
   };
   // The holder signed again after an earlier transaction was cancelled or dropped: the same operation continues with the new one.
   await db.tx(async (c) => {
-    const { rows } = await c.query("SELECT id FROM chain_operations WHERE idempotency_key=$1 AND status IN ('SUBMITTED','FAILED') AND tx_hash IS DISTINCT FROM $2 AND (locked_until IS NULL OR locked_until < NOW()) FOR UPDATE", [request.idempotency_key, tx.hash]);
+    const { rows } = await c.query("SELECT id FROM chain_operations WHERE idempotency_key=$1 AND status IN ('SUBMITTED','FAILED') AND tx_hash IS DISTINCT FROM $2 AND NOT EXISTS (SELECT 1 FROM chain_operation_events e WHERE e.op_id = chain_operations.id AND e.event = 'ON_CHAIN_MISMATCH') AND (locked_until IS NULL OR locked_until < NOW()) FOR UPDATE", [request.idempotency_key, tx.hash]);
     if (rows[0]) await reserve(c, rows[0].id);
   });
   return moved(p.creditId, request.kind, p.amount, await ops.run(OP_TYPE[request.kind], request.idempotency_key, p, { actor: { id: p.actorId }, projectId: credit.project_id, recordId: credit.record_id, reserve, opRef: request.ref }));
