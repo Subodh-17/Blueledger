@@ -1,7 +1,7 @@
 // Minimal service worker: caches the application shell so the field interface opens quickly on poor connections.
 // API calls are never cached and no offline submission queue exists (documented limitation).
-const CACHE = "bcmrv-shell-v3";
-const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/util.js", "js/ui.js", "js/api.js", "icon.svg", "manifest.webmanifest"];
+const CACHE = "bcmrv-shell-v4";
+const SHELL = ["./", "index.html", "css/app.css", "js/config.js", "js/app.js", "js/util.js", "js/ui.js", "js/api.js", "icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
