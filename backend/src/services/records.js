@@ -186,6 +186,9 @@ async function startReview(actor, id) {
   });
 }
 
+const EVIDENCE_FOR_CHECKS = `SELECT e.*, (SELECT COUNT(DISTINCT o.project_id) FROM evidence o WHERE o.sha256=e.sha256 AND o.project_id<>e.project_id)::int AS other_projects
+  FROM evidence e WHERE e.record_id=$1 AND e.superseded_at IS NULL ORDER BY e.id`;
+
 /** Automated completeness / consistency checks shown to the verifier and stored with the decision. */
 function runChecks(project, rec, evidence) {
   const m = rec.measurements || {};
@@ -219,6 +222,9 @@ function runChecks(project, rec, evidence) {
   }
   const withEmbedded = evidence.filter((e) => e.file_metadata?.embeddedCaptureTime || e.file_metadata?.embeddedLatitude != null).length;
   add("evidence_metadata", "Embedded file metadata agrees with declared evidence details (advisory)", mism.length === 0, mism.length ? mism.join("; ") : `${withEmbedded} of ${evidence.filter((e) => e.sha256).length} file(s) carry embedded capture metadata that could be compared`, false);
+  // Counts only: the implementer also sees these checks and may not have access to the other project.
+  const reused = evidence.filter((e) => e.other_projects > 0);
+  add("evidence_reuse", "Evidence files are not also registered under another project (advisory)", reused.length === 0, reused.length ? reused.map((e) => `${e.code}: the same file is registered under ${e.other_projects} other project(s)`).join("; ") : "ok", false);
   const scanReq = require("../config").scan.policy === "required";
   add("malware_scan", "Every evidence file was scanned and no malware was found", files.every((e) => e.scan_status === "CLEAN"), `${files.filter((e) => e.scan_status === "CLEAN").length} of ${files.length} file(s) scanned clean; others: ${files.filter((e) => e.scan_status !== "CLEAN").map((e) => `${e.code}:${e.scan_status}`).join(", ") || "none"}`, scanReq);
   if (Array.isArray(rec.species_snapshot) && rec.species_snapshot.length && m.seedlings_planted != null) {
@@ -240,7 +246,7 @@ async function decide(actor, id, body) {
   if (rec.status !== "UNDER_REVIEW") throw new HttpError(409, `Record is ${rec.status}; only UNDER_REVIEW records can be decided`);
   if (rec.submitted_by === actor.id) throw new HttpError(403, "A verifier cannot decide on their own submission");
   const project = await C.getProject(db, rec.project_id);
-  const evidence = await C.fromPg(db, "SELECT * FROM evidence WHERE record_id=$1 AND superseded_at IS NULL ORDER BY id", [id]);
+  const evidence = await C.fromPg(db, EVIDENCE_FOR_CHECKS, [id]);
   const checks = runChecks(project, rec, evidence);
   const failed = checks.filter((c) => c.blocking && !c.passed);
   if (decision === "VERIFIED" && failed.length)
@@ -285,7 +291,7 @@ async function get(actor, id) {
   const calculations = await C.fromPg(db, "SELECT c.*, u.name AS calculated_by_name, a.name AS approved_by_name FROM carbon_calculations c JOIN users u ON u.id=c.calculated_by LEFT JOIN users a ON a.id=c.approved_by WHERE c.record_id=$1 ORDER BY c.id", [id]);
   const calculation = calculations.find((c) => c.is_current) || null;
   const credit = (await C.fromPg(db, "SELECT * FROM carbon_credits WHERE record_id=$1", [id]))[0] || null;
-  const fullEvidence = await C.fromPg(db, "SELECT * FROM evidence WHERE record_id=$1 AND superseded_at IS NULL ORDER BY id", [id]);
+  const fullEvidence = await C.fromPg(db, EVIDENCE_FOR_CHECKS, [id]);
   const checks = ["UNDER_REVIEW", "SUBMITTED"].includes(rec.status) ? runChecks(project, rec, fullEvidence) : null;
   const history = await C.fromPg(db, "SELECT * FROM audit_logs WHERE record_id=$1 ORDER BY id", [id]);
   return { record: rec, project, evidence, verifications, calculation, calculations, credit, liveChecks: checks, audit: history };
