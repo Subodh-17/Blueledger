@@ -50,13 +50,19 @@ async function create(actor, body) {
   let geometry = null;
   if (body.geometry != null) {
     const g = body.geometry;
-    const problem = g.type === "Polygon" ? geo.validate(JSON.stringify({ type: g.type, coordinates: g.coordinates })).errors[0]?.message : "must be a GeoJSON Polygon";
+    const check = g.type === "Polygon" ? geo.validate(JSON.stringify({ type: g.type, coordinates: g.coordinates })) : null;
+    const problem = !check ? "must be a GeoJSON Polygon"
+      : check.errors[0]?.message
+      || (check.warnings.some((w) => w.code === "SELF_INTERSECTION_NOT_CHECKED") ? "boundary ring has too many positions to verify it does not cross itself (max 1500)" : null);
     if (problem) v.errors.geometry = problem;
     else {
-      geometry = g;
-      // Tonnage is proportional to the declared area, so it may not exceed what is mapped (10% for survey and drawing error).
       const mapped = geo.polygonHectares(g);
-      if (areaHectares > mapped * 1.1) v.errors.areaHectares = `is larger than the mapped boundary (${mapped.toFixed(1)} ha)`;
+      if (!(mapped > 0)) v.errors.geometry = "mapped boundary has no positive net area (check holes)";
+      else {
+        geometry = g;
+        // Tonnage is proportional to the declared area, so it may not exceed what is mapped (10% for survey and drawing error).
+        if (areaHectares > mapped * 1.1) v.errors.areaHectares = `is larger than the mapped boundary (${mapped.toFixed(1)} ha)`;
+      }
     }
   }
   v.done();
