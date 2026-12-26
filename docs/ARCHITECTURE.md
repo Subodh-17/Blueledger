@@ -15,6 +15,8 @@
 ## Hybrid data model
 Off-chain: everything descriptive. On-chain: `projectId`, `metadataHash`; `recordId`, `contentHash` (keccak-256 of canonical record JSON including evidence hashes), `evidenceRoot`; verification hash + verifier; estimate hash, quantity, holder; per-batch balances and retirements. On-chain identifiers are `keccak256("record:" + uuid)` / `keccak256("project:" + uuid)` so no personal or descriptive data is published.
 
+**Published records.** From record format 2, the hashed JSON holds the exact position, the collector's note and external references only as salted hashes. The rest can therefore be published in full at `/public/verify/:code`, and anyone can recompute `contentHash` from it. The salt is stored with the record's report, which only signed-in users with access to the record can read. Records submitted before format 2 keep their original hash and are not published. The public registry gives project positions rounded to about 10 km.
+
 ## Durable blockchain operations
 ```
 request ─▶ validate (DB) ─▶ store operation (idempotency key) ─▶ claim (row lock)

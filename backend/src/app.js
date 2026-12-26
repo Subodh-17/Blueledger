@@ -6,7 +6,7 @@ const cfg = require("./config");
 const routes = require("./routes");
 const db = require("./db");
 const { HttpError } = require("./utils/http");
-const { requestId, limiter, headers, isDbDown } = require("./middleware/security");
+const { requestId, limiter, headers, isDbDown, trustProxy } = require("./middleware/security");
 const log = require("./utils/log");
 const metrics = require("./services/metrics");
 const { authenticate, requireRole } = require("./middleware/auth");
@@ -14,7 +14,7 @@ const crypto = require("crypto");
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", process.env.TRUST_PROXY === "1");
+app.set("trust proxy", trustProxy(process.env.TRUST_PROXY));
 
 app.use(requestId);
 app.use((req, res, next) => { // structured access log: method, path (no query string), status, duration, request id, user id. Never bodies, headers or tokens.

@@ -22,7 +22,9 @@ const log = require("./utils/log");
         console.log("[db] Database schema is up to date");
       }
     } catch (err) {
-      console.error("[db] Migration on boot notice:", err.message);
+      // A half-updated schema must not serve requests; the host restarts the process and it tries again.
+      console.error("[db] Migration failed, not starting:", err.message);
+      process.exit(1);
     }
   }
 

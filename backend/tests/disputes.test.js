@@ -224,6 +224,36 @@ test("upheld dispute cancellation: integer validation, reservation locking, mixe
   assert.equal(tot.outstanding_tonnes, tot.issued_tonnes - tot.retired_tonnes - tot.cancelled_tonnes);
 });
 
+test("an upheld dispute can be resolved after a cancellation, which releases the credits that are left", async () => {
+  const id = S.a.credit.id, note = { reason: "The one affected credit was cancelled." };
+  const resolve = (who, d, body = note) => env.as(who).post(`/api/disputes/${d}/resolve`, body);
+  assert.equal((await transfer("fieldA", id)).status, 409, "still on hold after the partial cancellation");
+  assert.equal((await resolve("fieldA", S.d1.id)).status, 403);
+  assert.equal((await resolve("admin", S.d1.id, { reason: "short" })).status, 400);
+
+  // Without a cancellation there is nothing corrected, so neither the API nor the database allows it.
+  const fresh = await issueCredit("2026-07-01");
+  const d = (await raise("verifier", fresh.credit.id)).body.dispute.id;
+  assert.equal((await resolve("admin", d)).status, 409, "an open dispute cannot be resolved");
+  assert.equal((await admin().post(`/api/disputes/${d}/start-review`)).status, 200);
+  assert.equal((await admin().post(`/api/disputes/${d}/decision`, { decision: "UPHELD", reason: "The concern is confirmed." })).status, 200);
+  const early = await resolve("admin", d);
+  assert.equal(early.status, 409); assert.match(early.body.error, /must be cancelled/);
+  await assert.rejects(db.query("UPDATE credit_disputes SET status='RESOLVED' WHERE id=$1", [d]), /invalid dispute status change UPHELD -> RESOLVED/);
+
+  for (const o of (await admin().get(`/api/credits/${id}/disputes`)).body.disputes.filter((x) => ["OPEN", "UNDER_REVIEW"].includes(x.status))) {
+    if (o.status === "OPEN") await admin2().post(`/api/disputes/${o.id}/start-review`);
+    assert.equal((await admin2().post(`/api/disputes/${o.id}/decision`, { decision: "DISMISSED", reason: "Not part of this scenario." })).status, 200);
+  }
+  const ok = await resolve("admin", S.d1.id);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal(ok.body.dispute.status, "RESOLVED"); assert.equal(ok.body.onchainFrozen, false);
+  assert.equal(ok.body.dispute.onchain_frozen, false, "resolve() must return the reloaded dispute row after unfreezing");
+  assert.equal(await chain.isBatchFrozen(C.recordChainId(S.a.record)), false);
+  assert.equal((await resolve("admin", S.d1.id)).status, 409, "only once");
+  const moved = await transfer("fieldA", id);
+  assert.equal(moved.status, 201, JSON.stringify(moved.body));
+});
+
 test("mixed retire + cancel reduces remaining balance to 0 and transitions to terminal CANCELLED status; reserved funds block over-cancellation", async () => {
   const id = S.b.credit.id;
   // Retire remaining units except 1 (earlier 1 transferred to buyer and 1 retired by fieldA)

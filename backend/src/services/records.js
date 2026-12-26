@@ -2,6 +2,7 @@
 //
 //   DRAFT -> SUBMITTED -> UNDER_REVIEW -> VERIFIED | REJECTED | NEEDS_REVISION
 //   NEEDS_REVISION -> (field user edits) -> SUBMITTED ...
+const crypto = require("crypto");
 const db = require("../db");
 const audit = require("./audit");
 const ops = require("./chainOps");
@@ -139,9 +140,9 @@ async function submit(actor, id) {
     const revision = isRevision ? r.revision + 1 : r.revision;
     const sp = (await c.query("SELECT species_name AS name, planted_count AS count, unit FROM record_species WHERE record_id=$1 ORDER BY lower(btrim(species_name))", [id])).rows;
     const next = { ...r, revision, species_snapshot: sp.length ? sp : null };
-    const report = buildReport(p, next, ev);
+    const report = next.report = { ...buildReport(p, next, ev), privateSalt: crypto.randomBytes(32).toString("hex") };
     const contentHash = C.contentHashOf(p, next, ev);
-    const evidenceRoot = C.evidenceRootOf(ev);
+    const evidenceRoot = C.evidenceRootOf(ev, next);
     // Evidence that was reviewed for the previous revision is reset so the new revision is re-reviewed.
     await c.query("INSERT INTO evidence_reviews (evidence_id, reviewer_id, decision, notes, record_revision, content_sha256) SELECT id, NULL, 'RESET', 'Reset for re-review after revision', $2, sha256 FROM evidence WHERE record_id=$1 AND superseded_at IS NULL AND verification_status <> 'PENDING'", [id, revision]);
     await c.query("UPDATE evidence SET verification_status='PENDING', review_notes=NULL, reviewed_by=NULL, reviewed_at=NULL WHERE record_id=$1 AND superseded_at IS NULL", [id]);

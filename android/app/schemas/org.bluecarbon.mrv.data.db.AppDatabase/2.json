@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "31da84046c6e6d633c1136fe6b903466",
+    "identityHash": "147fb68ac5a9c933cac9d3be47a125a2",
     "entities": [
       {
         "tableName": "local_projects",
@@ -68,7 +68,7 @@
       },
       {
         "tableName": "local_records",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `remoteId` TEXT, `projectId` TEXT NOT NULL, `projectCode` TEXT NOT NULL, `activityType` TEXT NOT NULL, `activityDate` TEXT NOT NULL, `latitude` REAL, `longitude` REAL, `locationAccuracyM` REAL, `areaHa` REAL NOT NULL, `ecosystemType` TEXT NOT NULL, `methodologyVersion` TEXT NOT NULL, `measurementsJson` TEXT NOT NULL, `notes` TEXT, `syncStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`localId`), FOREIGN KEY(`projectId`) REFERENCES `local_projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `remoteId` TEXT, `projectId` TEXT NOT NULL, `projectCode` TEXT NOT NULL, `activityType` TEXT NOT NULL, `activityDate` TEXT NOT NULL, `areaHa` REAL NOT NULL, `latitude` REAL, `longitude` REAL, `accuracyMeters` REAL, `ecosystemType` TEXT NOT NULL, `methodologyVersion` TEXT NOT NULL, `measurementsJson` TEXT NOT NULL, `notes` TEXT, `syncStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`localId`), FOREIGN KEY(`projectId`) REFERENCES `local_projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "localId",
@@ -107,6 +107,12 @@
             "notNull": true
           },
           {
+            "fieldPath": "areaHa",
+            "columnName": "areaHa",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
             "fieldPath": "latitude",
             "columnName": "latitude",
             "affinity": "REAL",
@@ -119,16 +125,10 @@
             "notNull": false
           },
           {
-            "fieldPath": "locationAccuracyM",
-            "columnName": "locationAccuracyM",
+            "fieldPath": "accuracyMeters",
+            "columnName": "accuracyMeters",
             "affinity": "REAL",
             "notNull": false
-          },
-          {
-            "fieldPath": "areaHa",
-            "columnName": "areaHa",
-            "affinity": "REAL",
-            "notNull": true
           },
           {
             "fieldPath": "ecosystemType",
@@ -390,7 +390,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '31da84046c6e6d633c1136fe6b903466')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '147fb68ac5a9c933cac9d3be47a125a2')"
     ]
   }
 }

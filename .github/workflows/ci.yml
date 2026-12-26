@@ -1,4 +1,4 @@
-name: CI Pipeline — SIH25038 Blue Carbon MRV
+name: CI Pipeline — Blueledger Blue Carbon MRV
 
 on:
   push:
@@ -132,5 +132,7 @@ jobs:
       - name: Verify No Committed Secrets
         run: |
           echo "Scanning for sensitive keys or leaked credentials..."
-          ! grep -rE --exclude-dir={.git,node_modules,temp,scratch} "BEGIN (RSA|EC|OPENSSH) PRIVATE KEY" .
-          ! grep -rE --exclude-dir={.git,node_modules,temp,scratch} "xprv[a-zA-Z0-9]{107}" .
+          # An "if" is needed: "! grep" never fails a step under bash -e. -l prints file names, not the secret.
+          if grep -rlE --exclude-dir={.git,node_modules} "BEGIN ((RSA|EC|OPENSSH|ENCRYPTED) )?PRIVATE KEY|xprv[a-zA-Z0-9]{107}" .; then
+            echo "::error::A private key is committed in the files above."; exit 1
+          fi

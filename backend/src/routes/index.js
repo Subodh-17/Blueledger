@@ -40,7 +40,7 @@ const auth = [authenticate];
 const userOut = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, organizationId: u.organization_id, organization: u.organization_name, wallet: u.wallet_address });
 const idemKey = (req) => {
   const k = req.get("Idempotency-Key");
-  if (!k) throw new HttpError(400, "An Idempotency-Key header (8-100 characters) is required for credit transfers and retirements so that retries can never repeat the transaction");
+  if (!k) throw new HttpError(400, "An Idempotency-Key header (8-100 characters) is required for credit transfers, retirements and cancellations so that retries can never repeat the transaction");
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(k)) throw new HttpError(400, "Idempotency-Key must be 8-100 characters (letters, digits, - or _)");
   return k;
 };
@@ -345,10 +345,11 @@ router.get("/credits/:id/disputes", ...auth, wrap(async (req, res) => res.json(a
 router.get("/disputes", ...auth, wrap(async (req, res) => res.json(await disputes.list(req.user, req.query))));
 router.post("/disputes/:id/start-review", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.startReview(req.user, intParam(req.params.id)))));
 router.post("/disputes/:id/decision", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.decide(req.user, intParam(req.params.id), req.body || {}))));
+router.post("/disputes/:id/resolve", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.resolve(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/disputes/:id/withdraw", ...auth, wrap(async (req, res) => res.json(await disputes.withdraw(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/credits/:id/transfer", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "TRANSFERRED", req.body || {}, idemKey(req)))));
 router.post("/credits/:id/retire", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "RETIRED", req.body || {}, idemKey(req)))));
-router.post("/credits/:id/cancel", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.status(201).json(await credits.cancelCredits(req.user, intParam(req.params.id), req.body || {}))));
+router.post("/credits/:id/cancel", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.status(201).json(await credits.cancelCredits(req.user, intParam(req.params.id), req.body || {}, idemKey(req)))));
 
 // ── Registry activity, administration, audit ─────────────────────
 router.get("/chain/transactions", ...auth, wrap(async (req, res) => res.json(await registry.transactions(req.query))));

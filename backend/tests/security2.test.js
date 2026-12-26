@@ -28,7 +28,7 @@ test.before(async () => {
 });
 test.after(async () => { clam?.stop(); await env.close(); });
 
-test("malware scanning with a real ClamAV daemon: clean files are marked clean, infected files are rejected and never stored", { skip: !CLAM && "clamd is not installed" }, async () => {
+test(`malware scanning with ${clamd.engine()}: clean files are marked clean, infected files are rejected and never stored`, { skip: !CLAM && "clamd is not installed" }, async () => {
   cfg.scan.policy = "required";
   const ok = await up(png());
   assert.equal(ok.status, 201, JSON.stringify(ok.body));

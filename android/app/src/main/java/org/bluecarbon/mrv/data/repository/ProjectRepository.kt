@@ -9,11 +9,18 @@ import org.bluecarbon.mrv.data.db.ProjectDao
 class ProjectRepository(
     private val projectDao: ProjectDao,
     private val apiService: MrvApiService,
-    private val gson: Gson
+    private val gson: Gson,
+    private val currentUserIdProvider: () -> String? = { null }
 ) {
     val projects: Flow<List<LocalProject>> = projectDao.getAllProjects()
 
-    suspend fun refreshProjects(): Result<Unit> {
+    fun projectsForUser(userId: String): Flow<List<LocalProject>> =
+        projectDao.getProjectsForUser(userId)
+
+    suspend fun refreshProjects(userId: String? = currentUserIdProvider()): Result<Unit> {
+        val activeUserId = userId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(SecurityException("Sign in required to refresh projects."))
+
         return try {
             val response = apiService.getProjects()
             if (response.isSuccessful && response.body() != null) {
@@ -29,7 +36,9 @@ class ProjectRepository(
                         status = dto.status
                     )
                 }
-                projectDao.insertProjects(entities)
+                // Upsert, never REPLACE on local_projects: replacing a project row cascade-deletes
+                // offline records and evidence belonging to any user. Assignments are scoped via user_projects.
+                projectDao.replaceUserProjectAssignments(activeUserId, entities)
                 Result.success(Unit)
             } else {
                 Result.failure(Exception("Failed to fetch projects (HTTP ${response.code()})"))

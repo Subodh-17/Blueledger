@@ -74,5 +74,5 @@ module.exports = {
   rpcTimeoutMs: Number(env.RPC_TIMEOUT_MS || 10000),
   txConfirmTimeoutMs: Number(env.TX_CONFIRM_TIMEOUT_MS || 60000),
   reconcileIntervalMs: Number(env.RECONCILE_INTERVAL_MS || 30000),
-  rateLimit: { windowMs: 60000, max: Number(env.RATE_LIMIT_MAX || 600), authMax: Number(env.RATE_LIMIT_AUTH_MAX || 30), uploadMax: Number(env.RATE_LIMIT_UPLOAD_MAX || 60) },
+  rateLimit: { windowMs: 60000, max: Number(env.RATE_LIMIT_MAX || 600), authMax: Number(env.RATE_LIMIT_AUTH_MAX || 30), uploadMax: Number(env.RATE_LIMIT_UPLOAD_MAX || 60), publicMax: Number(env.RATE_LIMIT_PUBLIC_MAX || 60) },
 };

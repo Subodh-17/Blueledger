@@ -1,11 +1,12 @@
 package org.bluecarbon.mrv.ui.screens
 
+import org.bluecarbon.mrv.data.repository.LegacyRecoveryCounts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -22,11 +23,16 @@ import org.bluecarbon.mrv.data.repository.ProjectRepository
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectListScreen(
+    ownerUserId: String,
+    currentUserName: String? = null,
+    currentUserEmail: String? = null,
     projectRepo: ProjectRepository,
     onProjectSelected: (String, String) -> Unit,
-    onViewSyncQueue: () -> Unit
+    onViewSyncQueue: () -> Unit,
+    onLogout: () -> Unit = {},
+    legacyRecovery: LegacyRecoveryCounts = LegacyRecoveryCounts.NONE
 ) {
-    val projects by projectRepo.projects.collectAsState(initial = emptyList())
+    val projects by projectRepo.projectsForUser(ownerUserId).collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -41,57 +47,81 @@ fun ProjectListScreen(
                     IconButton(onClick = {
                         isRefreshing = true
                         scope.launch {
-                            projectRepo.refreshProjects()
+                            projectRepo.refreshProjects(ownerUserId)
                             isRefreshing = false
                         }
                     }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Sign Out")
+                    }
                 }
             )
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (projects.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+            if (!currentUserName.isNullOrBlank() || !currentUserEmail.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("No local projects cached.")
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(onClick = {
-                        isRefreshing = true
-                        scope.launch {
-                            projectRepo.refreshProjects()
-                            isRefreshing = false
-                        }
-                    }) {
-                        Text("Fetch Projects from Server")
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(projects) { project ->
-                        ProjectCard(project = project, onSelect = {
-                            onProjectSelected(project.id, project.code)
-                        })
-                    }
+                    Text(
+                        text = "Signed in: ${listOfNotNull(currentUserName, currentUserEmail).joinToString(" • ")}",
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                 }
             }
 
-            if (isRefreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center)
-                )
+            LegacyRecoveryNotice(
+                counts = legacyRecovery,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                onOpenDetails = onViewSyncQueue
+            )
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (projects.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("No local projects cached for this account.")
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = {
+                            isRefreshing = true
+                            scope.launch {
+                                projectRepo.refreshProjects(ownerUserId)
+                                isRefreshing = false
+                            }
+                        }) {
+                            Text("Fetch Projects from Server")
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(projects) { project ->
+                            ProjectCard(project = project, onSelect = {
+                                onProjectSelected(project.id, project.code)
+                            })
+                        }
+                    }
+                }
+
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
             }
         }
     }
@@ -115,33 +145,28 @@ fun ProjectCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = project.name,
+                    text = project.code,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 14.sp
                 )
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = project.ecosystemType,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                AssistChip(
+                    onClick = onSelect,
+                    label = { Text(project.ecosystemType, fontSize = 11.sp) }
+                )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Code: ${project.code}",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                text = project.name,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp
             )
             if (project.climateRegion != null) {
                 Text(
-                    text = "Region: ${project.climateRegion}",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    text = "Climate: ${project.climateRegion} | Status: ${project.status}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }

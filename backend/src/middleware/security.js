@@ -9,8 +9,8 @@ const requestId = (req, res, next) => { req.id = crypto.randomUUID(); res.set("X
 const buckets = new Map();
 function limiter(req, res, next) {
   const path = req.path;
-  const kind = path.startsWith("/auth/") ? "auth" : path === "/evidence" && req.method === "POST" ? "upload" : "api";
-  const max = kind === "auth" ? cfg.rateLimit.authMax : kind === "upload" ? cfg.rateLimit.uploadMax : cfg.rateLimit.max;
+  const kind = path.startsWith("/auth/") ? "auth" : path === "/evidence" && req.method === "POST" ? "upload" : path.startsWith("/public/") ? "public" : "api";
+  const max = kind === "auth" ? cfg.rateLimit.authMax : kind === "upload" ? cfg.rateLimit.uploadMax : kind === "public" ? cfg.rateLimit.publicMax : cfg.rateLimit.max;
   const key = `${kind}|${req.ip}`, now = Date.now();
   let b = buckets.get(key);
   if (!b || b.reset < now) { b = { n: 0, reset: now + cfg.rateLimit.windowMs }; buckets.set(key, b); }
@@ -36,4 +36,7 @@ function headers(_req, res, next) {
 const DB_DOWN = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "57P01", "57P03", "08000", "08001", "08003", "08006", "53300"]);
 const isDbDown = (e) => DB_DOWN.has(e.code) || /timeout exceeded when trying to connect|Connection terminated|the database system is/i.test(e.message || "");
 
-module.exports = { requestId, limiter, headers, isDbDown };
+// Express "trust proxy" from TRUST_PROXY: a hop count (0-9) only. "true" would trust every hop and let any client forge X-Forwarded-For.
+const trustProxy = (v) => (/^\s*\d\s*$/.test(v || "") ? Number(v) : false);
+
+module.exports = { requestId, limiter, headers, isDbDown, trustProxy };
