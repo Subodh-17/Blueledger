@@ -33,7 +33,7 @@ function headers(_req, res, next) {
   next();
 }
 
-const DB_DOWN = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "57P01", "57P03", "08000", "08001", "08003", "08006", "53300"]);
+const DB_DOWN = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "57P01", "57P03", "08000", "08001", "08003", "08006", "53300", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED", "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID", "ERR_SSL_WRONG_VERSION_NUMBER", "ERR_TLS_HANDSHAKE_TIMEOUT"]);
 const isDbDown = (e) => DB_DOWN.has(e.code) || /timeout exceeded when trying to connect|Connection terminated|the database system is/i.test(e.message || "");
 
 // Express "trust proxy" from TRUST_PROXY: a hop count (0-9) only. "true" would trust every hop and let any client forge X-Forwarded-For.

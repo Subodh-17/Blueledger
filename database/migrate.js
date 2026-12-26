@@ -8,27 +8,29 @@ const BACKEND = path.join(__dirname, "..", "backend");
 const req = (m) => require(require.resolve(m, { paths: [BACKEND] }));
 req("dotenv").config({ path: path.join(BACKEND, ".env") });
 const { Pool } = req("pg");
+const { buildPgConnectionConfig } = require(path.join(BACKEND, "src", "db", "tls"));
 
 async function migrate({ reset = false, pool: given } = {}) {
-  const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DATABASE_URL;
-  if (process.env.NODE_ENV === "production" && !connectionString && !process.env.DB_HOST) {
-    throw new Error("DATABASE_URL is not set in production. Please configure your PostgreSQL connection string (e.g. Supabase URI) in the service environment variables.");
+  const pgCfg = buildPgConnectionConfig(process.env);
+  if (process.env.NODE_ENV === "production" && !pgCfg.connectionString && !process.env.DB_HOST) {
+    throw new Error("DATABASE_URL is not set in production. Please configure your Neon PostgreSQL connection string in the service environment variables.");
   }
-  const masked = connectionString ? connectionString.replace(/:[^:@]+@/, ":***@") : (process.env.DB_HOST || "localhost");
-  console.log(`[migrate] Connecting to database: ${masked}`);
+  console.log(`[migrate] Connecting to database: ${pgCfg.target}`);
   const pool = given || new Pool(
-    connectionString
+    pgCfg.connectionString
       ? {
-          connectionString,
-          ssl: !connectionString.includes("localhost") && !connectionString.includes("127.0.0.1") ? { rejectUnauthorized: false } : undefined,
+          connectionString: pgCfg.connectionString,
+          ssl: pgCfg.ssl,
+          ...(pgCfg.enableChannelBinding ? { enableChannelBinding: true } : {}),
           connectionTimeoutMillis: 10000,
         }
       : {
-          host: process.env.DB_HOST || "localhost",
-          port: Number(process.env.DB_PORT || 5432),
-          database: process.env.DB_NAME || "blue_carbon_mrv",
-          user: process.env.DB_USER || "postgres",
-          password: process.env.DB_PASSWORD,
+          host: pgCfg.host,
+          port: pgCfg.port,
+          database: pgCfg.database,
+          user: pgCfg.user,
+          password: pgCfg.password,
+          ssl: pgCfg.ssl,
         }
   );
   try {

@@ -2,6 +2,7 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 const crypto = require("crypto");
+const { buildPgConnectionConfig } = require("./db/tls");
 
 const env = process.env;
 const isProd = env.NODE_ENV === "production";
@@ -23,15 +24,7 @@ module.exports = {
   jwtSecret,
   bcryptRounds: Number(env.BCRYPT_ROUNDS || 12),
   corsOrigins: (env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
-  db: {
-    connectionString: env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DATABASE_URL || undefined,
-    ssl: env.DB_SSL === "true" || ((env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DATABASE_URL) && !(env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DATABASE_URL).includes("localhost") && !(env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DATABASE_URL).includes("127.0.0.1")) ? { rejectUnauthorized: false } : undefined,
-    host: env.DB_HOST || "localhost",
-    port: Number(env.DB_PORT || 5432),
-    database: env.DB_NAME || "blue_carbon_mrv",
-    user: env.DB_USER || "postgres",
-    password: env.DB_PASSWORD,
-  },
+  db: buildPgConnectionConfig(env),
   chain: {
     rpcUrl: env.ETH_RPC_URL || "http://127.0.0.1:8545",
     // "local": use the unlocked accounts of a local Hardhat/Anvil node (development only)

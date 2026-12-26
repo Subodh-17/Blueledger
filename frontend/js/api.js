@@ -59,8 +59,8 @@ export const api = {
     });
   },
   async blobUrl(path) {
-    const res = await fetch(apiUrl(path), { headers: { authorization: `Bearer ${getToken()}` } });
-    if (!res.ok) { const d = await res.json().catch(() => null); throw Object.assign(new Error(d?.error || "File unavailable"), { status: res.status }); }
+    const t = getToken(); let res; try { res = await fetch(apiUrl(path), { headers: t ? { authorization: `Bearer ${t}` } : {} }); } catch { throw Object.assign(new Error("The server cannot be reached. Check your connection and try again."), { network: true }); }
+    if (!res.ok) { const d = await res.json().catch(() => null); throw Object.assign(new Error(d?.error || "File unavailable"), { status: res.status, requestId: d?.requestId }); }
     return URL.createObjectURL(await res.blob());
   },
 };
