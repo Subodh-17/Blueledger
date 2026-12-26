@@ -6,7 +6,8 @@
 //   central       - point estimate from published central values
 //   lowerBound    - every parameter at the lower bound of its published 95% CI (conservative)
 //   upperBound    - every parameter at the upper bound
-//   eligible      - floor(lowerBound x (1 - buffer%)), whole tonnes CO2e (only with a risk-based buffer determination)
+//   net           - lowerBound - baseline removals, then less leakage
+//   eligible      - floor(net x (1 - buffer%)), whole tonnes CO2e (only with accepted baseline, leakage and buffer amounts)
 // "Issuable" additionally requires methodology review, accepted determinations and approval - decided by the service layer.
 const defs = require("../methodology/definitions");
 const { hashJSON } = require("../utils/hash");
@@ -39,6 +40,9 @@ const variantValue = (p, key, variant, byKey) => {
   if (!e) throw new HttpError(422, `No published value for ${key}`);
   return variant === "lower" ? e.ci.lower : variant === "upper" ? e.ci.upper : e.value;
 };
+
+/** Baseline removals of earlier periods that those periods did not reach, at the baseline accepted now (it may have been unset or different then). */
+const baselineOwed = (history, rate) => history.reduce((owed, h) => (h.result?.lowerBoundTCO2e == null ? owed : Math.max(0, owed + Number(rate || 0) * h.inputs.areaHa * h.inputs.periodYears - h.result.lowerBoundTCO2e)), 0);
 
 // ── IPCC 2013 Wetlands Supplement Tier 1 ───────────────────────────────────
 function estimateIpcc(def, { project, record, period, previous }) {
@@ -77,8 +81,16 @@ function estimateIpcc(def, { project, record, period, previous }) {
   };
   const central = calc("central"), lower = calc("lower"), upper = calc("upper");
   const bufferPercent = project.bufferPercent == null ? null : Number(project.bufferPercent);
-  const eligible = bufferPercent == null ? 0 : Math.floor(lower.tCO2e * (1 - bufferPercent / 100) + 1e-9);
+  const baselineRate = project.baselineTco2eHaYr == null ? null : Number(project.baselineTco2eHaYr), leakagePercent = project.leakagePercent == null ? null : Number(project.leakagePercent);
+  // Baseline removals that an earlier period did not cover are still owed, so a poor period followed by a good one is not over-credited.
+  const owed = Number(previous?.baselineShortfallTCO2e || 0), baselineDue = owed + (baselineRate || 0) * area * years;
+  const baselineDeduction = baselineRate == null ? null : Math.min(lower.tCO2e, baselineDue);
+  const additional = lower.tCO2e - (baselineDeduction || 0), leakageDeduction = leakagePercent == null ? null : additional * (leakagePercent / 100);
+  const net = additional - (leakageDeduction || 0);
+  const eligible = [bufferPercent, baselineRate, leakagePercent].includes(null) ? 0 : Math.floor(net * (1 - bufferPercent / 100) + 1e-9);
   const blockers = [];
+  if (baselineRate == null) blockers.push({ code: "BASELINE_UNSET", detail: "No accepted baseline determination states the removals that would have happened without the project" });
+  if (leakagePercent == null) blockers.push({ code: "LEAKAGE_UNSET", detail: "No accepted leakage determination states a leakage percentage" });
   if (bufferPercent == null) blockers.push({ code: "BUFFER_UNSET", detail: "No accepted non-permanence risk determination supplies a buffer percentage" });
 
   const used = [
@@ -87,11 +99,12 @@ function estimateIpcc(def, { project, record, period, previous }) {
     value: P[id].byRegion ? P[id].byRegion[project.climate_region]?.value : P[id].byEcosystem ? P[id].byEcosystem[eco]?.value : P[id].value }));
   return {
     inputs: { habitat: eco, climateRegion: mangrove ? project.climate_region : null, revegetationMethod: project.revegetation_method, areaHa: area, canopyCoverPct: canopy, canopyGatePassed: gate,
-      periodStart: isoDay(period.start), periodEnd: isoDay(period.end), periodDays: days, periodYears: r4(years), previousCumulative: { biomassTcPerHa: prevB, soilTcPerHa: prevS }, bufferPercent },
+      periodStart: isoDay(period.start), periodEnd: isoDay(period.end), periodDays: days, periodYears: r4(years), previousCumulative: { biomassTcPerHa: prevB, soilTcPerHa: prevS, baselineShortfallTCO2e: r4(owed) }, bufferPercent, baselineTco2eHaYr: baselineRate, leakagePercent },
     result: {
       periodYears: r4(years), tCarbon: { biomass: r4(central.biomassTcPerHa * area), soil: r4(central.soilTcPerHa * area), total: r4(central.tC) },
       centralTCO2e: r4(central.tCO2e), lowerBoundTCO2e: r4(lower.tCO2e), upperBoundTCO2e: r4(upper.tCO2e), conservativeTCO2e: r4(lower.tCO2e),
-      bufferPercent, bufferDeductionTCO2e: bufferPercent == null ? null : r4(lower.tCO2e * (bufferPercent / 100)), eligibleCredits: eligible,
+      baselineDeductionTCO2e: baselineDeduction == null ? null : r4(baselineDeduction), baselineShortfallTCO2e: r4(baselineDue - (baselineDeduction || 0)), leakageDeductionTCO2e: leakageDeduction == null ? null : r4(leakageDeduction), netTCO2e: r4(net),
+      bufferPercent, bufferDeductionTCO2e: bufferPercent == null ? null : r4(net * (bufferPercent / 100)), eligibleCredits: eligible,
       caps: { biomassTcPerHa: r4(capB), soilTcPerHa: r4(capS), biomassRoomTcPerHa: r4(room.biomass), soilRoomTcPerHa: r4(room.soil) },
       perHectare: { biomassTcCumulative: r4(prevB + central.biomassTcPerHa), soilTcCumulative: r4(prevS + central.soilTcPerHa) },
       note: gate ? null : `Canopy cover ${canopy}% is below the ${P.canopy_threshold_pct.value}% threshold: no accumulation is credited for this period.`,
@@ -123,7 +136,7 @@ function estimateIllustrative(def, { project, record, period }) {
 
 /**
  * @param methodologyVersion  version string (see definitions)
- * @param ctx { project, record, period: {start, end}, previous?: {cumulative}, }  project.bufferPercent comes from an accepted determination
+ * @param ctx { project, record, period: {start, end}, previous?: {cumulative}, }  project.bufferPercent, baselineTco2eHaYr and leakagePercent come from accepted determinations
  */
 function estimate(methodologyVersion, ctx) {
   const def = defs.get(methodologyVersion);
@@ -138,7 +151,7 @@ function describeMethodology(version) {
   if (!def) return null;
   return { version: def.version, title: def.title, status: def.status, certified: false, illustrativeOnly: def.illustrativeOnly, scope: def.scope, parametersHash: defs.parametersHash(def),
     requiredMeasurements: def.requiredMeasurements, requiredDeterminations: def.requiredDeterminations, unitConversion: def.unitConversion, parameters: def.parameters,
-    uncertaintyApproach: def.uncertaintyApproach, bufferRule: def.bufferRule, rounding: def.rounding, references: def.governingReferences.map((id) => defs.SOURCES[id]) };
+    uncertaintyApproach: def.uncertaintyApproach, bufferRule: def.bufferRule, deductionRule: def.deductionRule, rounding: def.rounding, references: def.governingReferences.map((id) => defs.SOURCES[id]) };
 }
 
-module.exports = { estimate, describeMethodology, METHODOLOGY_VERSION, CO2_PER_C, periodYears, definitions: defs };
+module.exports = { baselineOwed, estimate, describeMethodology, METHODOLOGY_VERSION, CO2_PER_C, periodYears, definitions: defs };

@@ -7,7 +7,7 @@ const defs = require("../src/methodology/definitions");
 
 const IPCC = "IPCC-WS2013-T1-v1", ILL = "ILLUSTRATIVE-BC-v1";
 const near = (a, b, tol = 1e-3) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
-const proj = (over = {}) => ({ ecosystem_type: "MANGROVE", climate_region: "TROPICAL_WET", revegetation_method: "PLANTED", start_date: "2021-01-01", area_hectares: 50, bufferPercent: 15, ...over });
+const proj = (over = {}) => ({ ecosystem_type: "MANGROVE", climate_region: "TROPICAL_WET", revegetation_method: "PLANTED", start_date: "2021-01-01", area_hectares: 50, bufferPercent: 15, baselineTco2eHaYr: 0, leakagePercent: 0, ...over });
 const rec = (over = {}) => ({ area_ha: 10, activity_date: "2025-01-01", measurements: { canopy_cover_pct: 60, survival_rate_pct: 80 }, ...over });
 const P4 = { start: "2021-01-01", end: "2025-01-01" }; // 1461 days = exactly 4.0000 years at 365.25 d/yr
 
@@ -110,6 +110,41 @@ test("the buffer is never defaulted: without a risk-based determination nothing 
   assert.equal(e.result.eligibleCredits, 0); assert.equal(e.estimate.eligible, 0);
   assert.deepEqual(e.blockers.map((b) => b.code), ["BUFFER_UNSET"]);
   assert.equal(e.result.bufferPercent, null);
+});
+
+test("baseline removals and leakage are deducted before the buffer, in that order", () => {
+  // Example A: lower bound 1060.0952. Baseline 2 tCO2e/ha/yr x 10 ha x 4 yr = 80 -> 980.0952. Leakage 10% = 98.0095 -> 882.0857. Buffer 15% -> 749.7728.
+  const e = carbon.estimate(IPCC, { project: proj({ baselineTco2eHaYr: 2, leakagePercent: 10 }), record: rec(), period: P4 });
+  near(e.result.baselineDeductionTCO2e, 80); near(e.result.leakageDeductionTCO2e, 98.0095, 0.01);
+  near(e.result.netTCO2e, 882.0857, 0.01); near(e.result.bufferDeductionTCO2e, 132.3129, 0.01);
+  assert.equal(e.result.eligibleCredits, 749);
+  assert.notEqual(e.inputHash, carbon.estimate(IPCC, { project: proj(), record: rec(), period: P4 }).inputHash, "both amounts are part of the inputs");
+  const none = carbon.estimate(IPCC, { project: proj({ baselineTco2eHaYr: 900 }), record: rec(), period: P4 });
+  assert.equal(none.result.eligibleCredits, 0); assert.equal(none.result.netTCO2e, 0, "a baseline above the removals never gives a negative quantity");
+});
+
+test("baseline removals that a poor period did not cover are deducted from the next one", () => {
+  const p = proj({ baselineTco2eHaYr: 5 }), poor = carbon.estimate(IPCC, { project: p, record: rec({ measurements: { canopy_cover_pct: 5 } }), period: P4 });
+  assert.equal(poor.result.baselineDeductionTCO2e, 0); near(poor.result.baselineShortfallTCO2e, 200); // 5 x 10 ha x 4 yr
+  const next = { start: "2025-01-01", end: "2029-01-01" }, r = rec({ activity_date: "2029-01-01" });
+  const good = carbon.estimate(IPCC, { project: p, record: r, period: next, previous: { cumulative: {}, baselineShortfallTCO2e: poor.result.baselineShortfallTCO2e } });
+  near(good.result.baselineDeductionTCO2e, 400); near(good.result.baselineShortfallTCO2e, 0);
+  assert.equal(good.result.eligibleCredits, Math.floor((good.result.lowerBoundTCO2e - 400) * 0.85));
+});
+
+test("what earlier periods owe is worked out with the baseline accepted now, not with the one of their time", () => {
+  const h = (lower, years = 2) => ({ inputs: { areaHa: 10, periodYears: years }, result: { lowerBoundTCO2e: lower } });
+  assert.equal(carbon.baselineOwed([], 5), 0);
+  assert.equal(carbon.baselineOwed([h(0)], 5), 100, "nothing was stored when the baseline was still unset");
+  assert.equal(carbon.baselineOwed([h(0), h(60)], 5), 140);
+  assert.equal(carbon.baselineOwed([h(500), h(0)], 5), 100, "a good period does not pay for a later one");
+  assert.equal(carbon.baselineOwed([h(0)], null), 0);
+});
+
+test("baseline and leakage are never defaulted: a missing amount makes nothing eligible", () => {
+  const e = carbon.estimate(IPCC, { project: proj({ baselineTco2eHaYr: null, leakagePercent: null }), record: rec(), period: P4 });
+  assert.equal(e.result.eligibleCredits, 0);
+  assert.deepEqual(e.blockers.map((b) => b.code), ["BASELINE_UNSET", "LEAKAGE_UNSET"]);
 });
 
 test("missing, empty, invalid and out-of-range inputs are rejected; a measured zero is valid", () => {

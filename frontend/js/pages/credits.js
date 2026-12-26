@@ -1,13 +1,14 @@
 // Carbon assessment (estimates, methodology, approval) and the credit registry (batches, ownership, transfer, retirement).
 import { postIdempotent } from "../api.js";
+import { signInWallet, walletAvailable } from "../wallet.js";
 import * as disputesUi from "./disputes.js";
 import { RANGE_NOTE, html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
 
 // ───────── carbon assessment ─────────
 // Rendering is driven by the methodology object the server returns (GET /carbon/methodology) and by the stored calculation
 // (inputs, assumptions.parametersUsed, result, blockers), so it works for every methodology version in the registry.
-const RESULT_ROWS = [["grossTCO2e", "Gross total (all pools, period)"], ["lowerBoundTCO2e", "Lower bound"], ["centralTCO2e", "Central estimate"], ["upperBoundTCO2e", "Upper bound"], ["conservativeTCO2e", "Conservative quantity"], ["bufferPercent", "Buffer deduction", "%"], ["eligibleCredits", "Eligible (whole tonnes, rounded down)", "", 0]];
-const INPUT_LABELS = { areaHa: ["Restored area", "ha"], habitat: ["Habitat"], periodStart: ["Period start"], periodEnd: ["Period end"], periodDays: ["Period length", "days"], periodYears: ["Period length", "years"], survivalRatePct: ["Survival rate", "%"], canopyCoverPct: ["Canopy cover", "%"] };
+const RESULT_ROWS = [["grossTCO2e", "Gross total (all pools, period)"], ["lowerBoundTCO2e", "Lower bound"], ["centralTCO2e", "Central estimate"], ["upperBoundTCO2e", "Upper bound"], ["conservativeTCO2e", "Conservative quantity"], ["baselineDeductionTCO2e", "Less baseline (would have happened anyway)"], ["leakageDeductionTCO2e", "Less leakage"], ["netTCO2e", "Net before buffer"], ["bufferPercent", "Buffer deduction", "%"], ["bufferDeductionTCO2e", "Less buffer"], ["eligibleCredits", "Eligible (whole tonnes, rounded down)", "", 0]];
+const INPUT_LABELS = { areaHa: ["Restored area", "ha"], habitat: ["Habitat"], periodStart: ["Period start"], periodEnd: ["Period end"], periodDays: ["Period length", "days"], periodYears: ["Period length", "years"], survivalRatePct: ["Survival rate", "%"], canopyCoverPct: ["Canopy cover", "%"], baselineTco2eHaYr: ["Baseline removals", "tCO₂e/ha/yr"], leakagePercent: ["Leakage", "%"], bufferPercent: ["Buffer", "%"] };
 const pv = (x) => (x != null && typeof x === "object" && "value" in x ? x.value : x);
 const ci = (x) => (x != null && typeof x === "object" && x.ci ? ` (95% CI of the average ${x.ci.lower} – ${x.ci.upper}${x.range ? `; sites ranged ${x.range[0]} – ${x.range[1]}` : ""})` : "");
 function paramValue(p) {
@@ -53,7 +54,7 @@ export async function assessments(ctx, seg, query) {
       <h2>Methodology and assumptions — ${m.version}</h2><section class="card"><p><strong>${m.title}</strong></p><p>${m.scope || ""}</p>
         <h3>Parameters and their sources</h3>${table({ caption: "Methodology parameters", heads: ["Parameter", "Value", "Unit", "Status", "Source"], rows: Object.values(m.parameters || {}).map((p) => [p.label, paramValue(p), p.unit || "—", badge("validation", p.approval), [p.source, p.table, p.page ? `p. ${p.page}` : ""].filter(Boolean).join(", ") || "No source recorded"]) })}
         ${m.unitConversion ? html`<h3>Unit conversion</h3><p>${m.unitConversion.expression} = ${num(m.unitConversion.value, 4)} ${m.unitConversion.unit}. ${m.unitConversion.note}</p>` : ""}
-        <h3>Uncertainty</h3><p>${m.uncertaintyApproach?.description || "—"}</p><h3>Buffer</h3><p>${m.bufferRule || "—"}</p><h3>Rounding</h3><p>${m.rounding || "—"}</p>
+        <h3>Uncertainty</h3><p>${m.uncertaintyApproach?.description || "—"}</p>${m.deductionRule ? html`<h3>Baseline and leakage</h3><p>${m.deductionRule}</p>` : ""}<h3>Buffer</h3><p>${m.bufferRule || "—"}</p><h3>Rounding</h3><p>${m.rounding || "—"}</p>
         <h3>Required determinations</h3><ul>${(m.requiredDeterminations || []).map((k) => html`<li>${name("det", k)}</li>`)}</ul>
         ${(m.references || []).length ? html`<h3>References</h3><ul>${m.references.map((r) => html`<li>${r.citation}</li>`)}</ul>` : ""}
         <p class="small muted">Parameters hash: ${hash(m.parametersHash, 10)}</p></section>`,
@@ -85,18 +86,18 @@ async function batch(ctx, id) {
   ctx.form("move", async (f, e) => {
     const kind = e.submitter?.value; if (!kind) return;
     const amount = Number(f.elements.amount.value), err = f.querySelector("#amount-err"); err.textContent = "";
-    const holder = f.elements.fromOrgId ? Number(f.elements.fromOrgId.value) : ctx.user.organizationId, bal = balances.find((b) => b.org_id === holder)?.balance || 0;
+    const holder = f.elements.fromOrgId ? Number(f.elements.fromOrgId.value) : ctx.user.organizationId, held = balances.find((b) => b.org_id === holder), bal = held?.balance || 0;
     if (!Number.isInteger(amount) || amount < 1) return (err.textContent = "Enter a whole number of at least 1.");
     if (amount > bal) return (err.textContent = `The holder has only ${num(bal, 0)} credit(s) in this batch.`);
     if (kind === "retire" && f.elements.reason.value.trim().length < 5) { f.querySelector("#reason-err").textContent = "Enter a reason (at least 5 characters) to retire credits."; return f.elements.reason.focus(); }
     const to = organizations.find((o) => String(o.id) === f.elements.toOrgId.value);
     const ok = await ctx.confirm({ title: kind === "transfer" ? `Transfer ${amount} credit(s)?` : `Retire ${amount} credit(s)?`, danger: kind === "retire", confirmLabel: kind === "transfer" ? "Transfer credits" : "Retire permanently",
-      body: html`<p>${kind === "transfer" ? `Ownership of ${amount} credit(s) in batch ${c.batch_code} moves to ${to?.name}.` : `${amount} credit(s) in batch ${c.batch_code} will be retired. Retirement is permanent and cannot be reversed.`}</p><p class="small muted">The action is signed and recorded on the blockchain network. If the network is unavailable nothing is changed and you can retry.</p>` });
+      body: html`<p>${kind === "transfer" ? `Ownership of ${amount} credit(s) in batch ${c.batch_code} moves to ${to?.name}.` : `${amount} credit(s) in batch ${c.batch_code} will be retired. Retirement is permanent and cannot be reversed.`}</p><p class="small muted">${held.walletSignature ? "Your wallet will ask you to sign this transaction. The holder pays its network fee. Once it is signed it cannot be stopped here, and it is recorded even if you close this page." : "The action is signed and recorded on the blockchain network. If the network is unavailable nothing is changed and you can retry."}</p>` });
     if (!ok.ok) return;
     const body = kind === "transfer" ? { amount, toOrgId: Number(f.elements.toOrgId.value), fromOrgId: f.elements.fromOrgId ? holder : undefined } : { amount, reason: f.elements.reason.value, fromOrgId: f.elements.fromOrgId ? holder : undefined };
     // One key per user and distinct request, kept until it succeeds: a retry after a timeout or reload replays it instead of moving
     // credits twice, and another user signing in on this tab never picks it up. Only the user id is stored here, never a token.
-    const out = await postIdempotent(ctx, `${id}:${kind}`, `/credits/${id}/${kind}`, body, e.submitter); if (!out) return;
+    const out = await postIdempotent(ctx, `${id}:${kind}`, `/credits/${id}/${kind}`, body, e.submitter, held.walletSignature ? signInWallet : null); if (!out) return;
     ctx.toast(`${kind === "transfer" ? "Transfer" : "Retirement"} confirmed${out.tx?.blockNumber != null ? ` in block ${out.tx.blockNumber}` : ""}`); ctx.refresh();
   });
   return {
@@ -114,6 +115,6 @@ async function batch(ctx, id) {
       <div class="row">${field({ id: "amount", label: "Quantity", required: true, unit: "credits", help: "Whole number", children: html`<input id="amount" name="amount" type="number" min="1" step="1" value="1">` })}${field({ id: "toOrgId", label: "Transfer to", children: html`<select id="toOrgId" name="toOrgId">${organizations.filter((o) => o.wallet_address).map((o) => html`<option value="${o.id}">${o.name}</option>`)}</select>` })}</div>
       ${field({ id: "reason", label: "Retirement reason", optional: true, help: "Required to retire credits", children: html`<input id="reason" name="reason" maxlength="500">` })}
       <p class="flex"><button name="k" value="transfer" class="secondary">Transfer credits</button><button name="k" value="retire" class="danger">Retire credits</button></p>
-      <p class="small muted">Signing is performed by the registry on a local development network. A production deployment would require the holder's own wallet signature.</p></form>` : ""}`,
+      <p class="small muted">${!balances.some((b) => b.balance > 0 && b.walletSignature) ? "The registry signs for holders on this local development network." : walletAvailable() ? "The holder signs in their own browser wallet. The registry has no key for it." : "The holder must sign in their own browser wallet, and this browser has none. Open this page in the browser that holds the wallet."}</p></form>` : ""}`,
   };
 }

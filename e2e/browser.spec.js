@@ -3,6 +3,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { ethers } = require("ethers");
 const { projectBody, recordBody } = require("../backend/tests/helpers");
 
 const BASE = process.env.E2E_BASE, TMP = process.env.E2E_TMP, PASSWORD = process.env.REFERENCE_PASSWORD;
@@ -135,6 +136,36 @@ const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts(
       check("after the cancellation, resolving releases the remaining credits", (await api(adminTok, "/disputes?status=RESOLVED")).body.disputes.length === 1);
     });
 
+    await step("a holder signs with their own wallet in the browser", async () => {
+      // The key exists only here, behind window.ethereum, as it would in a wallet extension. The server never sees it.
+      const chain = new ethers.JsonRpcProvider(process.env.ETH_RPC_URL), wallet = ethers.Wallet.createRandom().connect(chain); let decline = true, asked = 0;
+      await chain.send("hardhat_setBalance", [wallet.address, "0xde0b6b3a7640000"]);
+      const holder = (await api(adminTok, "/organizations", { name: "Wallet Holder (sample data)", orgType: "CREDIT_HOLDER", walletAddress: wallet.address })).body.organization;
+      USERS.holder = "holder@wallet.example"; await api(adminTok, "/users", { name: "Wallet Holder", email: USERS.holder, password: PASSWORD, role: "FIELD_USER", organizationId: holder.id });
+      const seller = (await api(adminTok, "/credits/1")).body.balances.find((b) => b.balance >= 3);
+      const given = await fetch(`${BASE}/api/credits/1/transfer`, { method: "POST", headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json", "idempotency-key": "e2e-wallet-funding" }, body: JSON.stringify({ amount: 3, toOrgId: holder.id, fromOrgId: seller.org_id }) });
+      check("credits reach a holder whose key the registry does not have", given.status === 201);
+      const { ctx, page: hp } = await newPage(browser, "holder", { width: 390, height: 844 }, true);
+      await ctx.exposeFunction("e2eWallet", async (method, params) => {
+        if (method === "eth_requestAccounts") return [wallet.address.toLowerCase()];
+        if (method === "eth_chainId") return ethers.toQuantity((await chain.getNetwork()).chainId);
+        if (method !== "eth_sendTransaction") return { error: { code: 4200, message: method } };
+        asked++; if (decline) return { error: { code: 4001, message: "User rejected" } };
+        return (await wallet.sendTransaction({ to: params[0].to, data: params[0].data })).hash;
+      });
+      await ctx.addInitScript(() => { window.ethereum = { request: async ({ method, params }) => { const r = await window.e2eWallet(method, params); if (r?.error) throw r.error; return r; } }; });
+      await hp.goto(`${BASE}/`); await hp.waitForSelector("#main h1"); await go(hp, "#/credits/1");
+      check("the page says that the holder signs", /signs in their own browser wallet/.test(await text(hp)));
+      const retire = async () => { await hp.fill("#amount", "2"); await hp.fill("#reason", "Offset of the 2026 report"); await hp.click("button[value=retire]"); await hp.waitForSelector(".modal"); await hp.click(".modal [data-x=ok]"); };
+      await retire(); await hp.waitForFunction(() => /declined in the wallet/.test(document.body.innerText), null, { timeout: 10000 });
+      const held = async () => (await api(adminTok, "/credits/1")).body.balances.find((b) => b.org_id === holder.id);
+      check("declining in the wallet moves nothing", (await held()).balance === 3 && asked === 1);
+      await hp.screenshot({ path: path.join(SHOTS, "wallet_declined_390.png"), fullPage: true });
+      decline = false; await retire(); await hp.waitForFunction(() => /Retirement confirmed/.test(document.body.innerText), null, { timeout: 20000 });
+      const h = await held(); check("the signed retirement is on-chain and in the registry, with one signature", h.balance === 1 && h.onChainBalance === 1 && asked === 2, JSON.stringify({ h, asked }));
+      await ctx.close();
+    });
+
     // ── mobile layout and accessibility, every role ──
     const PAGES = { admin: ["#/overview", "#/projects", "#/assessments", "#/reports", "#/credits", "#/credits/1", "#/administration"], verifier: ["#/overview", "#/review", "#/evidence", "#/reports", `#/records/${record.id}`], field: ["#/overview", "#/field", "#/evidence", "#/reports", `#/records/${record.id}`, "#/credits/1"] };
     for (const who of ["admin", "verifier", "field"]) {
@@ -143,6 +174,12 @@ const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts(
         await go(M.page, hash);
         const m = await M.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, main: !!document.querySelector("#main h1"), burger: !!document.querySelector("[data-action=nav-open]") && getComputedStyle(document.querySelector("[data-action=nav-open]")).display !== "none" }));
         check(`390 px wide, ${who} ${hash}: no horizontal scrolling, content shown, navigation toggle available`, m.sw <= 391 && m.main && m.burger, JSON.stringify(m));
+        for (const [width, height] of [[768, 1024], [1440, 900]]) {
+          await M.page.setViewportSize({ width, height });
+          const sw = await M.page.evaluate(() => document.documentElement.scrollWidth);
+          check(`${width} px wide, ${who} ${hash}: no horizontal scrolling`, sw <= width + 1, String(sw));
+        }
+        await M.page.setViewportSize({ width: 390, height: 844 });
         if (["#/reports", "#/evidence"].includes(hash)) await M.page.screenshot({ path: path.join(SHOTS, `mobile-${who}-${hash.replace(/[^a-z]/gi, "")}.png`), fullPage: true });
       });
       await M.ctx.close();

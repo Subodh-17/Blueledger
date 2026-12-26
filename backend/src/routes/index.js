@@ -200,7 +200,8 @@ router.post("/organizations", ...auth, requireRole(ADMIN), wrap(async (req, res)
   v.done();
   try {
     const o = await db.tx(async (c) => {
-      const { rows } = await c.query("INSERT INTO organizations (name, org_type, wallet_address) VALUES ($1,$2,$3) RETURNING *", [name, orgType, wallet || null]);
+      const { rows } = await c.query("INSERT INTO organizations (name, org_type, wallet_address) SELECT $1,$2,$3::text WHERE NOT EXISTS (SELECT 1 FROM organizations WHERE lower(wallet_address)=lower($3::text)) RETURNING *", [name, orgType, wallet || null]);
+      if (!rows[0]) throw new HttpError(409, "Another organization already uses this wallet address");
       await audit.record(c, { actor: req.user, action: "ORGANIZATION_CREATED", entityType: "organization", entityId: rows[0].id, details: { name, orgType } });
       return rows[0];
     });
@@ -347,6 +348,8 @@ router.post("/disputes/:id/start-review", ...auth, requireRole(ADMIN), wrap(asyn
 router.post("/disputes/:id/decision", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.decide(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/disputes/:id/resolve", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.json(await disputes.resolve(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/disputes/:id/withdraw", ...auth, wrap(async (req, res) => res.json(await disputes.withdraw(req.user, intParam(req.params.id), req.body || {}))));
+// What the holder has to sign when the registry holds no key for them ({ wallet: null } when it does). The request is stored, see credits.requestSignature.
+router.post("/credits/:id/:kind(transfer|retire)/prepare", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.json(await credits.moveCredits(req.user, intParam(req.params.id), req.params.kind === "transfer" ? "TRANSFERRED" : "RETIRED", req.body || {}, idemKey(req), { prepareOnly: true }))));
 router.post("/credits/:id/transfer", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "TRANSFERRED", req.body || {}, idemKey(req)))));
 router.post("/credits/:id/retire", ...auth, requireRole(FIELD, ADMIN), wrap(async (req, res) => res.status(201).json(await credits.moveCredits(req.user, intParam(req.params.id), "RETIRED", req.body || {}, idemKey(req)))));
 router.post("/credits/:id/cancel", ...auth, requireRole(ADMIN), wrap(async (req, res) => res.status(201).json(await credits.cancelCredits(req.user, intParam(req.params.id), req.body || {}, idemKey(req)))));
