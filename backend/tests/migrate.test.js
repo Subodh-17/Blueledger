@@ -15,6 +15,8 @@ const reset = () => pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE 
 test.after(async () => { fs.rmSync(BAD, { force: true }); await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); await pool.end(); });
 
 test("two servers migrating at the same time apply every file exactly once", async () => {
+  // the race for the bookkeeping table is short, so give it several chances
+  for (let i = 0; i < 10; i++) { await reset(); await Promise.all([1, 2, 3].map(() => migrate({ pool }))); }
   await reset();
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".sql"));
   const runs = await Promise.all([migrate({ pool }), migrate({ pool })]);
