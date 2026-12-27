@@ -35,7 +35,15 @@ const { authenticate, requireRole, sign } = require("../middleware/auth");
 const { wrap, HttpError, validator, intParam } = require("../utils/http");
 
 const { FIELD, VERIFIER, ADMIN } = C.ROLES;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: Math.max(cfg.maxUploadBytes, 100 * 1048576), files: 1 } }); // hard ceiling; the configurable limit is enforced below
+// Built per request because administrators can change the size limit while the server runs. Files are held in memory, so the limit stops the read itself.
+const uploadFile = (req, res, next) => {
+  const limit = cfg.runtimeMaxUploadBytes || cfg.maxUploadBytes;
+  multer({ storage: multer.memoryStorage(), limits: { fileSize: limit, files: 1, fields: 50, parts: 51, fieldSize: 1048576, fieldNestingDepth: 1 } }).single("file")(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === "LIMIT_FILE_SIZE") return next(new HttpError(413, `The file is larger than the ${Math.round(limit / 1048576)} MB limit for one evidence file`));
+    next(new HttpError(400, `The upload could not be read: ${err.message}`));
+  });
+};
 const auth = [authenticate];
 const userOut = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, organizationId: u.organization_id, organization: u.organization_name, wallet: u.wallet_address });
 const idemKey = (req) => {
@@ -285,9 +293,7 @@ router.post("/records/:id/carbon-estimate", ...auth, requireRole(VERIFIER, ADMIN
 
 // ── Evidence ─────────────────────────────────────────────────────
 router.get("/evidence", ...auth, wrap(async (req, res) => res.json(await evidence.list(req.user, req.query))));
-router.post("/evidence", ...auth, requireRole(FIELD), upload.single("file"), wrap(async (req, res) => {
-  const limit = cfg.runtimeMaxUploadBytes || cfg.maxUploadBytes;
-  if (req.file && req.file.size > limit) throw new HttpError(413, `The file is larger than the ${Math.round(limit / 1048576)} MB limit for one evidence file`);
+router.post("/evidence", ...auth, requireRole(FIELD), uploadFile, wrap(async (req, res) => {
   const e = await evidence.add(req.user, req.body || {}, req.file);
   res.status(201).json({ evidence: evidence.present(e) });
 }));
@@ -305,15 +311,15 @@ router.get("/evidence/:id/file", ...auth, wrap(async (req, res) => {
   res.end(bytes);
 }));
 // Geospatial import (GeoJSON from field surveys or processed drone products). /validate is a dry run that stores nothing.
-router.post("/geospatial/validate", ...auth, requireRole(FIELD), upload.single("file"), wrap(async (req, res) => res.json(await geospatial.check(req.user, req.body || {}, req.file))));
-router.post("/geospatial/import", ...auth, requireRole(FIELD), upload.single("file"), wrap(async (req, res) => res.status(201).json(await geospatial.importFile(req.user, req.body || {}, req.file))));
+router.post("/geospatial/validate", ...auth, requireRole(FIELD), uploadFile, wrap(async (req, res) => res.json(await geospatial.check(req.user, req.body || {}, req.file))));
+router.post("/geospatial/import", ...auth, requireRole(FIELD), uploadFile, wrap(async (req, res) => res.status(201).json(await geospatial.importFile(req.user, req.body || {}, req.file))));
 router.get("/geospatial/imports", ...auth, wrap(async (req, res) => res.json(await geospatial.list(req.user, req.query))));
 router.get("/geospatial/imports/:evidenceId", ...auth, wrap(async (req, res) => res.json(await geospatial.describe(req.user, intParam(req.params.evidenceId)))));
 // Planting by species for a record (editable by the submitting collector while the record is a draft or awaiting revision).
 router.get("/records/:id/species", ...auth, wrap(async (req, res) => res.json(await species.get(req.user, intParam(req.params.id)))));
 router.put("/records/:id/species", ...auth, requireRole(FIELD), wrap(async (req, res) => res.json(await species.set(req.user, intParam(req.params.id), req.body || {}))));
 router.post("/evidence/:id/rescan", ...auth, requireRole(VERIFIER, ADMIN), wrap(async (req, res) => res.json({ scan: await evidence.rescan(req.user, intParam(req.params.id)) })));
-router.post("/evidence/:id/replace", ...auth, requireRole(FIELD), upload.single("file"), wrap(async (req, res) => res.status(201).json({ evidence: evidence.present(await evidence.replace(req.user, intParam(req.params.id), req.body || {}, req.file)) })));
+router.post("/evidence/:id/replace", ...auth, requireRole(FIELD), uploadFile, wrap(async (req, res) => res.status(201).json({ evidence: evidence.present(await evidence.replace(req.user, intParam(req.params.id), req.body || {}, req.file)) })));
 router.get("/evidence/:id/history", ...auth, wrap(async (req, res) => res.json(await evidence.history(req.user, intParam(req.params.id)))));
 router.post("/system/ipfs/retry", ...auth, requireRole(ADMIN), wrap(async (req, res) => { if (req.body?.resetAttempts) await db.query("UPDATE evidence SET ipfs_attempts=0, ipfs_status='PENDING', ipfs_next_retry_at=NULL WHERE ipfs_status='UNAVAILABLE'"); res.json(await require("../services/ipfs").processPending({ force: true })); }));
 router.post("/evidence/:id/review", ...auth, requireRole(VERIFIER), wrap(async (req, res) => res.json({ evidence: await evidence.review(req.user, intParam(req.params.id), req.body || {}) })));
