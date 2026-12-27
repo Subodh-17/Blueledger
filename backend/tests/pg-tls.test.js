@@ -218,6 +218,9 @@ test("6c. Only the project's own Vercel site uses the hosted API; other copies u
   const base = (hostname) => { const window = { location: { hostname } }; new Function("window", src)(window); return window.__API_BASE__; };
   assert.equal(base("blueledger-nine.vercel.app"), "https://blueledger-backend-ihtb.onrender.com");
   for (const h of ["localhost", "127.0.0.1", "192.168.1.20", "registry.example.org", "blueledger-backend-ihtb.onrender.com"]) assert.equal(base(h), undefined, h);
+  // The Android release build must reach the same server.
+  for (const f of ["build.gradle", "src/main/java/org/bluecarbon/mrv/data/api/ServerConfig.kt"])
+    assert.ok(fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", f), "utf8").includes(`"${base("blueledger-nine.vercel.app")}/"`), f);
 });
 
 test("7. Application config.js and database/migrate.js share identical TLS policy (and migrate.js needs no JWT_SECRET)", async () => {

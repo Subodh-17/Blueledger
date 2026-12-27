@@ -46,10 +46,10 @@ def rawDebugBaseUrl = project.hasProperty("BLUELEDGER_DEBUG_BASE_URL")
     ? project.property("BLUELEDGER_DEBUG_BASE_URL").toString()
     : (System.getenv("BLUELEDGER_DEBUG_BASE_URL") ?: "http://10.0.2.2:4000/")
 
-// Documented production Render endpoint from vercel.json and docs/RENDER_DEPLOYMENT_DIAGNOSTIC_REPORT.md.
+// The live server, same address as in vercel.json.
 def rawReleaseBaseUrl = project.hasProperty("BLUELEDGER_RELEASE_BASE_URL")
     ? project.property("BLUELEDGER_RELEASE_BASE_URL").toString()
-    : (System.getenv("BLUELEDGER_RELEASE_BASE_URL") ?: "https://blueledger-backend-k4rg.onrender.com/")
+    : (System.getenv("BLUELEDGER_RELEASE_BASE_URL") ?: "https://blueledger-backend-ihtb.onrender.com/")
 
 android {
     namespace 'org.bluecarbon.mrv'
