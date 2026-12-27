@@ -104,7 +104,7 @@ function estimateIpcc(def, { project, record, period, previous }) {
   ].filter(([, on]) => on).map(([id]) => ({ id, label: P[id].label, table: P[id].table, page: P[id].page, unit: P[id].unit, source: P[id].source, approval: P[id].approval,
     value: P[id].byRegion ? P[id].byRegion[project.climate_region]?.value : P[id].byEcosystem ? P[id].byEcosystem[eco]?.value : P[id].value }));
   return {
-    inputs: { habitat: eco, climateRegion: mangrove ? project.climate_region : null, revegetationMethod: project.revegetation_method, areaHa: area, canopyCoverPct: canopy, canopyGatePassed: gate,
+    inputs: { habitat: eco, climateRegion: mangrove ? project.climate_region : null, revegetationMethod: project.revegetation_method, areaHa: area, canopyCoverPct: canopy, canopyGatePassed: gate, salinityPpt: record.measurements?.water_salinity_ppt ?? null,
       periodStart: isoDay(period.start), periodEnd: isoDay(period.end), periodDays: days, periodYears: r4(years), previousCumulative: { biomassTcPerHa: prevB, soilTcPerHa: prevS, baselineShortfallTCO2e: r4(owed) }, bufferPercent, baselineTco2eHaYr: baselineRate, leakagePercent },
     result: {
       periodYears: r4(years), tCarbon: { biomass: r4(central.biomassTcPerHa * area), soil: r4(central.soilTcPerHa * area), total: r4(central.tC) },
