@@ -182,6 +182,8 @@ test("5. eligibility and issuance: unapproved, wrong actor and duplicate attempt
   const op = (await db.query("SELECT * FROM chain_operations WHERE idempotency_key=$1", [`issue:${rec.id}`])).rows[0];
   assert.ok(op, "a durable operation exists"); assert.notEqual(op.status, "COMPLETED", `a submitted transaction is not a completed one (status ${op.status})`);
   assert.equal(await count("SELECT COUNT(*) AS n FROM carbon_credits WHERE record_id=$1", [rec.id]), 0, "no credits are shown as issued while the outcome is unconfirmed");
+  assert.equal((await env.as("verifier").post(`/api/records/${rec.id}/carbon-estimate`)).status, 409, "no new assessment while the issue is unfinished");
+  assert.ok(!(await consistency.check()).mismatches.some((m) => m.type === "UNKNOWN_ISSUANCE"), "an unfinished issue is not reported as unknown credits");
   await unlock(); const sum = await ops.reconcile(); assert.ok(sum.completed >= 1, JSON.stringify(sum));
   const done = (await db.query("SELECT * FROM chain_operations WHERE id=$1", [op.id])).rows[0]; assert.equal(done.status, "COMPLETED"); assert.ok(done.tx_hash);
   const credit = (await db.query("SELECT * FROM carbon_credits WHERE record_id=$1", [rec.id])).rows; assert.equal(credit.length, 1, "exactly one credit batch"); S.credit = credit[0];

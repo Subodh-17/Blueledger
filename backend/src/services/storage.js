@@ -37,12 +37,13 @@ function validate(buffer, originalName, { allowSvg = false, allowGeo = false } =
   return { sha256: sha256Hex(buffer), ext, mime: MIME_BY_EXT[ext], size: buffer.length };
 }
 
-/** Write the file (encrypted when encryption is enabled). Content-addressed by the plaintext SHA-256. */
+/** Write the file (encrypted when encryption is enabled). Named by the plaintext SHA-256, plus the stored bytes' own hash when encrypted. */
 function store(buffer, info) {
   const enc = crypto.enabled();
   const body = enc ? crypto.encrypt(buffer, info.sha256) : null;
   const bytes = enc ? body.stored : buffer;
-  const file = `${info.sha256}${enc ? ".enc" : info.ext}`;
+  // Each encryption uses a new key, so two encrypted copies of one file must not share a name: the second could never be opened.
+  const file = enc ? `${info.sha256}.${sha256Hex(bytes).slice(0, 16)}.enc` : `${info.sha256}${info.ext}`;
   const full = path.join(cfg.uploadDir, file);
   if (!fs.existsSync(full)) fs.writeFileSync(full, bytes, { mode: 0o640 });
   return { file, storedSha256: sha256Hex(bytes), storedSize: bytes.length, encrypted: enc, keyId: body?.keyId || null, wrappedKey: body?.wrappedKey || null, bytes };

@@ -67,7 +67,8 @@ class ChainService {
       const network = ethers.Network.from(this.chainId);
       const req = new ethers.FetchRequest(cfg.rpcUrl); req.timeout = appCfg.rpcTimeoutMs;
       if (this.provider?.destroy) this.provider.destroy();
-      this.provider = new ethers.JsonRpcProvider(req, network, { staticNetwork: network });
+      // no response cache: after a failed send the next transaction number must be read afresh, not repeated from a moment ago
+      this.provider = new ethers.JsonRpcProvider(req, network, { staticNetwork: network, cacheTimeout: -1 });
       if (appCfg.isProd) {
         if (cfg.mode !== "keys") throw new Error("Production requires CHAIN_MODE=keys (service signing keys from the environment)");
         if (!cfg.expectedChainId) throw new Error("Production requires EXPECTED_CHAIN_ID so the application never falls back to an unintended network");
@@ -129,14 +130,18 @@ class ChainService {
   async submit(role, wallet, method, args) {
     await this.ensure();
     return this.mutex.run(async () => {
+      const signer = this.signerFor(role, wallet);
       try {
-        const signer = this.signerFor(role, wallet), contract = this.readContract.connect(signer);
+        const contract = this.readContract.connect(signer);
         // Estimate first, so every failure before the actual send is known not to have broadcast anything (notSent).
         try { await contract[method].estimateGas(...args); } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
         const tx = await contract[method](...args);
         const from = await signer.getAddress();
         return this.handleFor(tx, from);
-      } catch (e) { throw classify(e); }
+      } catch (e) {
+        signer.reset?.(); // NonceManager counts a failed send too; without this every later transaction would wait for one that never existed
+        throw classify(e);
+      }
     });
   }
 
