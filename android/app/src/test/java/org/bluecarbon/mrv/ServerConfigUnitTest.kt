@@ -20,7 +20,7 @@ class ServerConfigUnitTest {
     @Test
     fun releaseConfiguration_acceptsDocumentedHttpsBackend() {
         assertThat(ServerConfig.validateBaseUrl(ServerConfig.DOCUMENTED_RELEASE_BASE_URL, isDebug = false))
-            .isEqualTo("https://blueledger-backend-k4rg.onrender.com/")
+            .isEqualTo("https://blueledger-backend-ihtb.onrender.com/")
         assertThat(ServerConfig.validateBaseUrl("https://api.blueledger.org", isDebug = false))
             .isEqualTo("https://api.blueledger.org/")
     }
@@ -37,14 +37,14 @@ class ServerConfigUnitTest {
             ServerConfig.validateBaseUrl("not a url", isDebug = false)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ServerConfig.validateBaseUrl("ftp://blueledger-backend-k4rg.onrender.com/", isDebug = true)
+            ServerConfig.validateBaseUrl("ftp://blueledger-backend-ihtb.onrender.com/", isDebug = true)
         }
     }
 
     @Test
     fun releaseConfiguration_rejectsCleartextHttpAndDevLoopbackHosts() {
         assertThrows(IllegalArgumentException::class.java) {
-            ServerConfig.validateBaseUrl("http://blueledger-backend-k4rg.onrender.com/", isDebug = false)
+            ServerConfig.validateBaseUrl("http://blueledger-backend-ihtb.onrender.com/", isDebug = false)
         }
         assertThrows(IllegalArgumentException::class.java) {
             ServerConfig.validateBaseUrl("http://10.0.2.2:4000/", isDebug = false)
