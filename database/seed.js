@@ -67,7 +67,11 @@ async function seed({ log = console.log } = {}) {
 
   // ── projects (admin creates them) ──
   const mkProject = (p) => projects.create(U.admin, { ...p, organizationId: org[p.org], dataOrigin: "ILLUSTRATIVE" });
-  const poly = (lat, lon, d = 0.004) => ({ type: "Polygon", coordinates: [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]] });
+  // A square whose mapped area equals the declared hectares.
+  const poly = (lat, lon, ha) => {
+    const d = Math.sqrt(ha * 1e4) / 2 / 111320, e = d / Math.cos((lat * Math.PI) / 180);
+    return { type: "Polygon", coordinates: [[[lon - e, lat - d], [lon + e, lat - d], [lon + e, lat + d], [lon - e, lat + d], [lon - e, lat - d]]] };
+  };
   const P = {};
   const defs = [
     ["p1", { code: "BCP-0001", name: "Estuary Mangrove Belt A", description: "Mangrove replanting along an estuary.", ecosystemType: "MANGROVE", restorationType: "MANGROVE_PLANTATION", climateRegion: "TROPICAL_WET", revegetationMethod: "PLANTED", region: "Estuary Zone 1", latitude: 16.78, longitude: 82.28, areaHectares: 45, startDate: "2019-07-01", org: "trust" }],
@@ -78,7 +82,7 @@ async function seed({ log = console.log } = {}) {
     ["p7", { code: "BCP-0007", name: "Estuary Mangrove Belt G", description: "Mangrove replanting assessed with the sourced IPCC Tier 1 methodology, which is pending independent review.", ecosystemType: "MANGROVE", restorationType: "MANGROVE_PLANTATION", climateRegion: "TROPICAL_WET", revegetationMethod: "PLANTED", methodologyVersion: "IPCC-WS2013-T1-v1", region: "Estuary Zone 7", latitude: 22.1, longitude: 88.6, areaHectares: 25, startDate: "2021-01-01", org: "trust" }],
     ["p6", { code: "BCP-0006", name: "Delta Mangrove Belt F", description: "Large mangrove plantation in a delta.", ecosystemType: "MANGROVE", restorationType: "MANGROVE_PLANTATION", climateRegion: "TROPICAL_WET", revegetationMethod: "PLANTED", region: "Delta Zone 6", latitude: 21.9, longitude: 88.8, areaHectares: 60, startDate: "2020-08-01", org: "trust" }],
   ];
-  for (const [k, d] of defs) { P[k] = await mkProject({ ...d, geometry: poly(d.latitude, d.longitude) }); }
+  for (const [k, d] of defs) { P[k] = await mkProject({ ...d, geometry: poly(d.latitude, d.longitude, d.areaHectares) }); }
 
   // ── helpers that go through the real service layer ──
   const jitter = (n) => ((n * 7919) % 100) / 100000; // deterministic small coordinate offsets
