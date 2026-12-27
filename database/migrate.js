@@ -46,11 +46,23 @@ async function migrate({ reset = false, pool: given } = {}) {
     for (const f of files) {
       const { rows } = await pool.query("SELECT 1 FROM schema_migrations WHERE filename=$1", [f]);
       if (rows.length) continue;
+      // The change and its record commit together, so the files' own BEGIN/COMMIT lines are dropped ("BEGIN" inside a function has no semicolon).
+      const sql = fs.readFileSync(path.join(dir, f), "utf8").replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gm, "");
       const client = await pool.connect();
       try {
-        await client.query(fs.readFileSync(path.join(dir, f), "utf8"));
-        await client.query("INSERT INTO schema_migrations(filename) VALUES ($1)", [f]);
-        applied.push(f);
+        await client.query("BEGIN");
+        await client.query("SET LOCAL lock_timeout = '60s'");
+        await client.query("SELECT pg_advisory_xact_lock(25038014)"); // two servers starting together: the second waits, then finds the work done
+        if (!(await client.query("SELECT 1 FROM schema_migrations WHERE filename=$1", [f])).rows.length) {
+          await client.query("SET LOCAL lock_timeout = '10s'");
+          await client.query(sql);
+          await client.query("INSERT INTO schema_migrations(filename) VALUES ($1)", [f]);
+          applied.push(f);
+        }
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw e;
       } finally { client.release(); }
     }
     return applied;

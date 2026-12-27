@@ -183,6 +183,10 @@ test("queues, visibility and notifications", async () => {
 
 test("upheld dispute cancellation: integer validation, reservation locking, mixed retire+cancel status, and outstanding accounting", async () => {
   const id = S.a.credit.id;
+  // A dispute that was dismissed is no ground for cancelling credits
+  const dismissed = (await db.query("SELECT id FROM credit_disputes WHERE credit_id=$1 AND status='DISMISSED' LIMIT 1", [id])).rows[0];
+  const refused = await admin().post(`/api/credits/${id}/cancel`, { holderOrgId: env.orgs.a, amount: 1, reason: "Dispute was dismissed", disputeId: dismissed.id });
+  assert.equal(refused.status, 409, JSON.stringify(refused.body)); assert.match(refused.body.error, /upheld/);
   // Reject non-integer cancellation amount
   const badAmt = await admin().post(`/api/credits/${id}/cancel`, { holderOrgId: env.orgs.a, amount: 1.5, reason: "Non-integer amount test", disputeId: S.d1.id });
   assert.equal(badAmt.status, 400);

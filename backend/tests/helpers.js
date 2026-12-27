@@ -25,6 +25,9 @@ async function setup() {
     fieldB: await user("fieldB", "FIELD_USER", orgs.b, null), buyer: await user("buyer", "FIELD_USER", orgs.buyer, null) };
   await chain.init();
   if (!chain.ready) throw new Error("chain not ready: " + chain.error);
+  // All test files share one contract but each empties the registry, so credits issued by an earlier file are history here, not a mismatch.
+  await chain.provider.send("evm_mine", []);
+  chain.deployBlock = await chain.provider.getBlockNumber();
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const tokens = {};

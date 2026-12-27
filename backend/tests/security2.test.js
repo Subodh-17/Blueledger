@@ -91,6 +91,14 @@ test("evidence encrypted at rest: ciphertext on disk, hash of plaintext recorded
     const bad = await fetch(`${env.base}/api/evidence/${id}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } });
     assert.equal(bad.status, 409); assert.match((await bad.json()).error, /no longer matches|not served/);
     fs.writeFileSync(path.join(cfg.uploadDir, row.storage_uri), onDisk);
+    // the same photo in another project gets its own key, so it needs its own file
+    const P2 = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a, { name: "Second Test Belt (synthetic)", latitude: 17.9 }))).body.project;
+    const twin = await env.as("fieldA").upload({ projectId: P2.id, kind: "FIELD_PHOTO" }, plain);
+    assert.equal(twin.status, 201, JSON.stringify(twin.body));
+    for (const e of [id, twin.body.evidence.id]) {
+      const f = await fetch(`${env.base}/api/evidence/${e}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } });
+      assert.equal(f.status, 200); assert.ok(Buffer.from(await f.arrayBuffer()).equals(plain), "both copies open");
+    }
     S.encId = id; S.plain = plain;
   } finally { /* keep encryption configured for the rotation test */ }
 });

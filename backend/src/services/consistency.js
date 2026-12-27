@@ -23,6 +23,11 @@ async function check() {
     if (onChainCancelled !== cr.cancelled) out.mismatches.push({ type: "CANCELLED", credit: cr.id, record: cr.code, registry: cr.cancelled, onChain: onChainCancelled });
     if (onChainHeld + onChainRetired + onChainCancelled !== cr.issued) out.mismatches.push({ type: "SUPPLY", credit: cr.id, record: cr.code, issued: cr.issued, onChainHeldByKnownHolders: onChainHeld, onChainRetired, onChainCancelled });
   }
+  // Credits the contract issued for a record the registry holds no batch for. An issue still in progress is not a mismatch yet.
+  const issuing = new Set((await db.query("SELECT r.uuid FROM chain_operations o JOIN monitoring_records r ON r.id=o.record_id WHERE o.op_type='CREDIT_ISSUE' AND o.status NOT IN ('COMPLETED','FAILED')")).rows.map((r) => C.recordChainId(r)));
+  for (const ev of await chain.findEvents("CreditsIssued")) {
+    if (!known.has(ev.args.recordId) && !issuing.has(ev.args.recordId)) out.mismatches.push({ type: "UNKNOWN_ISSUANCE", recordId: ev.args.recordId, amount: Number(ev.args.quantity), tx: ev.transactionHash });
+  }
   // Partition active/completed vs FAILED op_ref operations so late-mined tx on a FAILED row is reported cleanly once as FAILED_WITH_CHAIN_EFFECT.
   const opsWithRef = (await db.query("SELECT id, op_ref, op_type, status FROM chain_operations WHERE op_ref IS NOT NULL")).rows;
   const nonFailedRefs = new Set(opsWithRef.filter((r) => r.status !== "FAILED").map((r) => r.op_ref));
