@@ -31,7 +31,7 @@ test("the published record alone reproduces the hash on the network, and one cha
   assert.equal(hashJSON(rec), r.onChain.contentHash);
   assert.equal(hashJSON(rec.evidence.map((e) => e.sha256 || `ref:${e.externalRefHash}`).sort()), r.onChain.evidenceRoot);
   assert.equal(r.consistent, true); assert.equal(r.provenance, "USER_ENTERED");
-  assert.deepEqual(rec.measurements, { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55 });
+  assert.deepEqual(rec.measurements, { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55, water_salinity_ppt: 28 });
   assert.equal(rec.evidence.length, 2);
   assert.notEqual(hashJSON({ ...rec, measurements: { ...rec.measurements, survival_rate_pct: 81 } }), r.onChain.contentHash);
   assert.equal(r.content.recordId, C.recordChainId(await C.getRecord(db, R.id)), "names the entry to look up in the smart contract");

@@ -60,6 +60,6 @@ async function setup() {
 const projectBody = (orgId, over = {}) => ({ name: "Test Mangrove Belt (synthetic)", ecosystemType: "MANGROVE", restorationType: "MANGROVE_PLANTATION",
   region: "Synthetic Test Estuary", latitude: 16.9, longitude: 82.2, areaHectares: 50, startDate: "2020-01-01", organizationId: orgId, dataOrigin: "ILLUSTRATIVE", ...over });
 const recordBody = (projectId, over = {}) => ({ projectId, activityType: "MONITORING_SURVEY", activityDate: "2026-06-01", latitude: 16.9005, longitude: 82.2005,
-  locationAccuracyM: 4, areaHa: 40, observations: "Synthetic survey: healthy propagules across plots, tidal flow restored.", measurements: { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55 }, ...over });
+  locationAccuracyM: 4, areaHa: 40, observations: "Synthetic survey: healthy propagules across plots, tidal flow restored.", measurements: { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55, water_salinity_ppt: 28 }, ...over });
 
 module.exports = { setup, projectBody, recordBody, uniquePng, PASSWORD };

@@ -38,6 +38,7 @@ fun RecordCreateScreen(
     var areaHaText by remember { mutableStateOf("") }
     var ecosystemType by remember { mutableStateOf("MANGROVE") }
     var canopyCoverText by remember { mutableStateOf("") }
+    var salinityText by remember { mutableStateOf("") }
     var seedlingsText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -120,6 +121,13 @@ fun RecordCreateScreen(
             )
 
             OutlinedTextField(
+                value = salinityText,
+                onValueChange = { salinityText = it },
+                label = { Text("Water salinity in ppt (needed for credits)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
                 value = seedlingsText,
                 onValueChange = { seedlingsText = it },
                 label = { Text("Seedlings planted (optional)") },
@@ -155,6 +163,11 @@ fun RecordCreateScreen(
                         errorMessage = "Canopy cover must be between 0% and 100%"
                         return@Button
                     }
+                    val salinity = salinityText.trim().toDoubleOrNull()
+                    if (salinityText.isNotBlank() && (salinity == null || salinity !in 0.0..60.0)) {
+                        errorMessage = "Water salinity must be between 0 and 60 ppt, or left empty"
+                        return@Button
+                    }
                     if (seedlingsText.isNotBlank() && (seedlings == null || seedlings < 0)) {
                         errorMessage = "Seedlings planted must be a whole number, or left empty"
                         return@Button
@@ -166,6 +179,7 @@ fun RecordCreateScreen(
                             val measurements = mutableMapOf<String, Any>(
                                 "canopy_cover_pct" to canopy
                             )
+                            if (salinity != null) measurements["water_salinity_ppt"] = salinity
                             if (seedlings != null) measurements["seedlings_planted"] = seedlings
 
                             val draft = recordRepo.createDraft(

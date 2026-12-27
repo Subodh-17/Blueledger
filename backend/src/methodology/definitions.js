@@ -42,6 +42,8 @@ const IPCC_T1 = {
   requiresProject: ["climate_region (mangrove)", "revegetation_method"],
   requiredDeterminations: ["BASELINE", "ADDITIONALITY", "LEAKAGE", "NON_PERMANENCE_RISK"],
   governingReferences: ["IPCC_WS_CH4", "VM0033", "VCS_NPRT"],
+  // Below this salinity the same chapter gives a methane emission this method does not deduct, so nothing may be issued there.
+  methaneFreeAbovePpt: { value: 18, habitats: ["MANGROVE", "SALT_MARSH"], source: "IPCC_WS_CH4", table: "Table 4.14" },
   unitConversion: { id: "co2_per_c", value: 44 / 12, expression: "44/12", unit: "t CO2 per t C", note: "Ratio of molecular masses (CO2 44, C 12) used in IPCC inventory guidance; not tabulated in Chapter 4." },
   parameters: {
     carbon_fraction_mangrove: { ...IPCC_COMMON, label: "Carbon fraction of above-ground mangrove biomass", table: "Table 4.2", page: "4.13", unit: "t C (t d.m.)-1", pool: "biomass", value: 0.451, ci: ci(0.429, 0.471), range: [0.422, 0.502], n: 47,

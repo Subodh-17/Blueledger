@@ -109,6 +109,11 @@ async function issuability(calc, project, c = db) {
       if (acc[k][col] == null) blockers.push({ code: `${k}_UNSET`, detail: `The accepted ${k.toLowerCase()} determination states no amount; submit a new version` });
       else if (calc.inputs?.[input] == null || Number(calc.inputs[input]) !== Number(acc[k][col])) blockers.push({ code: `${k}_CHANGED`, detail: `The accepted ${k.toLowerCase()} amount changed after this assessment was calculated; recalculate` });
     }
+    const ch4 = def.methaneFreeAbovePpt, salinity = calc.inputs?.salinityPpt;
+    if (ch4?.habitats.includes(project.ecosystem_type)) {
+      if (salinity == null) blockers.push({ code: "SALINITY_UNSET", detail: `The survey has no water salinity, so methane cannot be ruled out; it must be measured above ${ch4.value} ppt` });
+      else if (!(Number(salinity) > ch4.value)) blockers.push({ code: "METHANE_NOT_ACCOUNTED", detail: `At ${salinity} ppt the wetland can emit methane, which this methodology does not deduct; it covers salinity above ${ch4.value} ppt only` });
+    }
     if (calc.methodology_hash && def && calc.methodology_hash !== defs.parametersHash(def)) blockers.push({ code: "METHODOLOGY_PARAMETERS_CHANGED", detail: "The methodology parameters changed after this assessment; recalculate" });
   }
   if (!(calc.eligible_credits >= 1)) blockers.push({ code: "NO_ELIGIBLE_QUANTITY", detail: "The assessment yields fewer than 1 whole tonne" });
