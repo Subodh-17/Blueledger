@@ -92,13 +92,14 @@ async function route(opts = {}) {
   const { segments, query } = parseHash();
   const page = segments[0] || "overview";
   try {
-    if (page === "verify") return await renderPublic(segments, query);
+    if (page === "verify") return await renderPublic(segments, live);
     if (page === "forgot" || page === "reset") return renderRecovery(page, query);
     if (page === "login" && !getToken()) return renderLogin();
     if (!getToken()) return renderLogin();
     if (!state.config) state.config = await api.get("/config");
     if (!state.user) { try { state.user = (await api.get("/auth/me")).user; } catch (e) { if (e.status === 401) { setToken(null); return renderLogin(); } throw e; } }
-    if (!document.getElementById("main")) { root.innerHTML = shellHtml().s; wireShell(); loadTasks(); }
+    if (!document.getElementById("sidebar")) { root.innerHTML = shellHtml().s; // the public and sign-in pages have a #main too
+      wireShell(); loadTasks(); }
     const r = ROUTES[page];
     const main = document.getElementById("main");
     if (!r || (r.roles && !r.roles.includes(state.user.role))) {
@@ -187,10 +188,12 @@ function renderRecovery(kind, query) {
   document.getElementById("main").focus({ preventScroll: true }); announce(document.title);
 }
 
-async function renderPublic(segments) {
+async function renderPublic(segments, live) {
+  root.innerHTML = html`<div class="public-shell"><header class="public-top"><a class="brand" href="#/overview">${brandSvg}<span>Blue Carbon Registry</span></a><span class="small">Public verification</span><span class="top-actions"><a class="btn secondary sm" href="#/overview">${getToken() ? "Back to the registry" : "Sign in"}</a></span></header>
+    <main id="main" class="public-main" tabindex="-1"><p class="muted" role="status">Loading…</p></main></div>`.s;
   const view = await verify.page(ctx, segments.slice(1));
-  root.innerHTML = html`<div class="public-shell"><header class="public-top"><a class="brand" href="#/overview">${brandSvg}<span>Blue Carbon Registry</span></a><span class="muted small">Public verification</span><span class="top-actions"><a class="btn secondary sm" href="#/overview">${getToken() ? "Back to the registry" : "Sign in"}</a></span></header>
-    <main id="main" class="public-main" tabindex="-1">${renderView(view)}</main></div>`.s;
+  if (!live()) return; // a newer navigation has started
+  document.getElementById("main").innerHTML = renderView(view).s;
   document.title = `${view.title} — Blue Carbon Registry`;
   watchTiles(root); view.after?.(root); document.getElementById("main").focus({ preventScroll: true }); announce(document.title);
 }
@@ -250,5 +253,7 @@ root.addEventListener("submit", (e) => {
 root.addEventListener("change", (e) => { const f = e.target.closest("form[data-autosubmit]"); if (f) (f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); });
 window.addEventListener("unhandledrejection", (e) => { e.preventDefault(); if (!e.reason?.handled) toast(e.reason?.message || "Unexpected error", "error"); });
 window.addEventListener("hashchange", () => route());
+const SLOW = "The server is starting. This can take up to a minute.";
+window.addEventListener("api-slow", () => { if (![...document.querySelectorAll(".toast")].some((t) => t.textContent === SLOW)) toast(SLOW, "warn"); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 route();

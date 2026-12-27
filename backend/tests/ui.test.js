@@ -538,6 +538,47 @@ test("navigation: a slow page that finishes after the user moved on does not ove
   assert.ok(main.querySelector("[data-action=ev-view], table"), "its content is in place");
 });
 
+test("register project form: a mangrove project with a boundary file is registered; a missing field and a wrong file are reported at the field", async () => {
+  await login("admin@nccr.example"); await nav("#/projects/new");
+  const form = () => doc.querySelector("form[data-form=create]"), err = (id) => doc.getElementById(`${id}-err`).textContent, set = (o) => Object.entries(o).forEach(([k, v]) => { form().elements[k].value = v; });
+  set({ name: "Boundary form project", region: "Test coast", latitude: "16.75", longitude: "82.25", areaHectares: "10", startDate: "2024-01-01" });
+  ev(form(), "submit"); await sleep(800);
+  assert.match(err("climateRegion"), /required for mangrove/); assert.match(err("revegetationMethod"), /required/);
+  set({ climateRegion: "TROPICAL_WET", revegetationMethod: "PLANTED" });
+  const ring = [[82.248, 16.748], [82.252, 16.748], [82.252, 16.752], [82.248, 16.752], [82.248, 16.748]];
+  const pick = (body) => { const file = new w.File([body], "b.geojson"); file.text = async () => body; Object.defineProperty(form().elements.boundary, "files", { value: [file], configurable: true }); }; // jsdom has no File.text
+  pick(JSON.stringify({ type: "Point", coordinates: [82.25, 16.75] })); ev(form(), "submit"); await sleep(400);
+  assert.match(err("geometry"), /exactly one polygon/); assert.equal(w.location.hash, "#/projects/new");
+  pick(JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }] })); ev(form(), "submit"); await sleep(2500);
+  const p = (await db.query("SELECT * FROM projects WHERE name='Boundary form project'")).rows[0];
+  assert.equal(w.location.hash, `#/projects/${p?.id}`); assert.deepEqual(p.geometry.coordinates, [ring]); assert.equal(p.climate_region, "TROPICAL_WET");
+  assert.ok(doc.querySelector("#main svg.map polygon"), "the boundary is drawn on the project page");
+  // its records need canopy cover: the field form must say so before submission, not the verifier afterwards
+  await login("field.trust@field.example"); await nav("#/field/new");
+  const E = doc.querySelector("#recform").elements; E.projectId.value = String(p.id); assert.equal(E.projectId.value, String(p.id));
+  ev(doc.querySelector("button[data-action=submit]")); await sleep(300); assert.match(err("m_canopy_cover_pct"), /needs the measured canopy cover/);
+});
+
+test("navigation: a signed-in user who opens public verification gets the menu back on the next page", async () => {
+  await login("admin@nccr.example"); await nav("#/verify");
+  assert.equal(doc.querySelector("#sidebar"), null, "public pages have no menu");
+  await nav("#/projects");
+  assert.ok(doc.querySelector("#sidebar a[data-nav=projects][aria-current=page]"), "the menu is back and marks the current page");
+});
+
+test("slow server: public verification shows a loading state and says that the server is starting", async () => {
+  const real = realFetch();
+  w.fetch = async (u, o) => { await sleep(4500); return real(u, o); };
+  try {
+    doc.getElementById("app").innerHTML = ""; w.location.hash = "#/verify?slow=1"; await sleep(300);
+    assert.match(doc.querySelector("#main")?.textContent || "", /Loading/, "the page is not blank while the server answers");
+    await sleep(4000);
+    assert.equal(toasts().filter((t) => /server is starting/i.test(t)).length, 1, "one notice");
+    await sleep(1500);
+    assert.match(doc.querySelector("#main").textContent, /Registry summary/, "the content replaces the loading state");
+  } finally { unstub(); }
+});
+
 test("session: sign-out revokes JWT on server, password change preserves active session, and unsafe API_BASE is rejected", async () => {
   const adminTok = await apiToken("admin@nccr.example");
   const email = "ui.auth.check@example.com";

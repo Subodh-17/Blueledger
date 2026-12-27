@@ -27,11 +27,22 @@ export async function page(ctx, seg, query) {
   };
 }
 
+/** The single polygon of a GeoJSON geometry, Feature or FeatureCollection. Its shape is checked by the server. */
+function onlyPolygon(g) {
+  const found = (g?.type === "FeatureCollection" ? g.features : [g]).map((x) => (x?.type === "Feature" ? x.geometry : x));
+  return found.length === 1 && found[0]?.type === "Polygon" ? found[0] : null;
+}
+
 function newProject(ctx) {
   let orgs = [];
   ctx.form("create", async (f) => {
     const d = formData(f); f.querySelectorAll(".field-error").forEach((x) => (x.textContent = ""));
-    const r = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/projects", { ...d, organizationId: Number(d.organizationId) }), "Project registered").catch((e) => {
+    const file = f.elements.boundary.files[0]; let geometry;
+    if (file) {
+      try { geometry = onlyPolygon(JSON.parse(await file.text())); } catch { /* reported below */ }
+      if (!geometry) { f.querySelector("#geometry-err").textContent = "Choose a GeoJSON file that contains exactly one polygon."; f.elements.boundary.focus(); return; }
+    }
+    const r = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/projects", { ...d, geometry, organizationId: Number(d.organizationId) }), "Project registered").catch((e) => {
       if (e.details) Object.entries(e.details).forEach(([k, v]) => { const el = f.querySelector(`#${k}-err`); if (el) el.textContent = v; }); throw e; });
     ctx.go(`#/projects/${r.project.id}`);
   });
@@ -42,10 +53,13 @@ function newProject(ctx) {
       <div class="row">${field({ id: "ecosystemType", label: "Habitat", required: true, children: html`<select id="ecosystemType" name="ecosystemType">${opts(ECO.map((x) => [x, name("eco", x)]))}</select>` })}
       ${field({ id: "restorationType", label: "Restoration approach", required: true, children: html`<select id="restorationType" name="restorationType">${opts(REST.map((x) => [x, name("rest", x)]))}</select>` })}
       ${field({ id: "organizationId", label: "Implementing organization", required: true, children: html`<select id="organizationId" name="organizationId">${organizations.filter((o) => ["NGO", "COMMUNITY", "PANCHAYAT", "RESEARCH"].includes(o.org_type)).map((o) => html`<option value="${o.id}">${o.name}</option>`)}</select>` })}</div>
+      <div class="row">${field({ id: "climateRegion", label: "Climate region", required: true, help: "Used by the carbon method for mangroves.", children: html`<select id="climateRegion" name="climateRegion" required>${opts([["TROPICAL_WET", "Tropical wet"], ["TROPICAL_DRY", "Tropical dry"], ["SUBTROPICAL", "Subtropical"], ["OTHER", "Other (not for mangroves)"]], "", "Select")}</select>` })}
+      ${field({ id: "revegetationMethod", label: "How plants return", required: true, children: html`<select id="revegetationMethod" name="revegetationMethod" required>${opts([["PLANTED", "Planted or seeded"], ["NATURAL_RECOLONISATION", "Natural regrowth"]], "", "Select")}</select>` })}</div>
       <div class="row">${field({ id: "latitude", label: "Latitude", required: true, unit: "° N", help: "−90 to 90", children: html`<input id="latitude" name="latitude" type="number" step="any" min="-90" max="90" required inputmode="decimal">` })}
       ${field({ id: "longitude", label: "Longitude", required: true, unit: "° E", help: "−180 to 180", children: html`<input id="longitude" name="longitude" type="number" step="any" min="-180" max="180" required inputmode="decimal">` })}
       ${field({ id: "areaHectares", label: "Project area", required: true, unit: "ha", children: html`<input id="areaHectares" name="areaHectares" type="number" step="any" min="0.01" required inputmode="decimal">` })}
       ${field({ id: "startDate", label: "Start date", required: true, children: html`<input id="startDate" name="startDate" type="date" required>` })}</div>
+      ${field({ id: "geometry", label: "Project boundary", optional: true, help: "GeoJSON file with one polygon (WGS 84). The project area may not be larger than this boundary.", children: html`<input id="geometry" name="boundary" type="file" accept=".geojson,.json,application/geo+json">` })}
       ${field({ id: "description", label: "Description", optional: true, children: html`<textarea id="description" name="description" maxlength="2000"></textarea>` })}
       <p><button type="submit" class="primary">Register project</button> <a class="btn secondary" href="#/projects">Cancel</a></p></form>`,
   }));

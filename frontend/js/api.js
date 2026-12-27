@@ -34,8 +34,10 @@ async function request(method, path, body, extra) {
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   let res;
+  const slow = setInterval(() => window.dispatchEvent(new Event("api-slow")), 4000); // free hosting stops the API when idle
   try { res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined }); }
   catch { throw Object.assign(new Error("The server cannot be reached. Check your connection and try again."), { network: true }); }
+  finally { clearInterval(slow); }
   const data = (res.headers.get("content-type") || "").includes("json") ? await res.json().catch(() => null) : null;
   if (!res.ok) throw fail(res, data);
   return data;
