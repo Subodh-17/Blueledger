@@ -9,7 +9,7 @@
 // Reliability: the deployment artifact is validated (shape, chain ID, contract code, required ABI), RPC calls have a timeout,
 // submissions are split into "submit" (returns a transaction hash) and "wait" (receipt), and failures are classified as
 // permanent (contract rejection) or transient (network). See chainOps.js for durable operations and reconciliation.
-const fs = require("fs");
+const fs = require("fs"); const path = require("path");
 const { ethers } = require("ethers");
 const appCfg = require("../config");
 const cfg = appCfg.chain;
@@ -43,7 +43,8 @@ class ChainService {
   async init() {
     this.lastTry = Date.now();
     try {
-      if (!fs.existsSync(cfg.deploymentFile)) throw new Error(`Deployment file not found (${cfg.deploymentFile}). Deploy the contract first.`);
+      if (!cfg.deploymentFile) throw new Error("DEPLOYMENT_FILE is not configured for this environment.");
+      if (!fs.existsSync(cfg.deploymentFile)) throw new Error(`Deployment file not found (${path.basename(cfg.deploymentFile)}). Deploy the contract first.`);
       let dep;
       try { dep = JSON.parse(fs.readFileSync(cfg.deploymentFile, "utf8")); } catch { throw new Error("Deployment file is not valid JSON"); }
       const address = cfg.contractAddress || dep.address;
@@ -54,6 +55,7 @@ class ChainService {
       if (missing.length) throw new Error(`Deployment ABI is missing functions: ${missing.join(", ")}`);
 
       // Probe the chain ID with a bounded raw call first: ethers' own network detection retries forever when the node is unreachable.
+      if (!cfg.rpcUrl) throw new Error("ETH_RPC_URL is not configured for this environment.");
       let probe;
       try {
         probe = await fetch(cfg.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }), signal: AbortSignal.timeout(appCfg.rpcTimeoutMs) });
@@ -325,7 +327,15 @@ class ChainService {
   async rolesOf(address) { await this.ensure(); return { verifier: await this.readContract.isVerifier(address), registrar: await this.readContract.isRegistrar(address), admin: (await this.readContract.admin()).toLowerCase() === address.toLowerCase() }; }
 }
 
-const redact = (u) => u.replace(/\/\/[^@/]*@/, "//***@").replace(/([?&](?:key|apikey|token)=)[^&]+/gi, "$1***");
+const redact = (u) => {
+  if (!u) return null;
+  try {
+    const parsed = new URL(u);
+    return parsed.origin;
+  } catch {
+    return "<invalid-rpc-url>";
+  }
+};
 
 module.exports = new ChainService();
 module.exports.ChainService = ChainService;
