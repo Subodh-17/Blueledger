@@ -19,6 +19,8 @@ async function calculate(actor, recordId) {
     const rec = await C.getRecord(c, recordId, { lock: true });
     if (rec.status !== "VERIFIED") throw new HttpError(409, `A carbon assessment requires a VERIFIED record (record is ${rec.status})`);
     if ((await C.fromPg(c, "SELECT 1 FROM carbon_credits WHERE record_id=$1", [recordId])).length) throw new HttpError(409, "Credits were already issued for this record");
+    // The issue sends the amount of the assessment it started from, so that assessment must not change underneath it.
+    if ((await c.query("SELECT 1 FROM chain_operations WHERE record_id=$1 AND op_type='CREDIT_ISSUE' AND status NOT IN ('COMPLETED','FAILED')", [recordId])).rows.length) throw new HttpError(409, "Credits for this record are being issued; it cannot be assessed again until that finishes");
     const project = await C.getProject(c, rec.project_id, { lock: true });
     const version = project.methodology_version || (project.data_origin === "ILLUSTRATIVE" ? carbon.definitions.DEFAULT_ILLUSTRATIVE : carbon.definitions.DEFAULT_REAL);
     // The assessed period starts where the previous (non-rejected) assessment of the project ended, so no period is counted twice.
@@ -94,7 +96,11 @@ async function issue(actor, calcId, body = {}) {
   if (!org.wallet_address) throw new HttpError(422, "Holder organization has no wallet address");
 
   const out = await ops.run("CREDIT_ISSUE", `issue:${calc.record_id}`, { calcId, holderOrgId, quantity: calc.eligible_credits, estimateHash: C.estimateHashOf(calc), adminId: actor.id },
-    { actor, projectId: project.id, recordId: rec.id });
+    { actor, projectId: project.id, recordId: rec.id, reserve: async (c) => {
+      await C.getRecord(c, calc.record_id, { lock: true }); // calculate() takes the same lock
+      const now = await C.one(c, "SELECT is_current, approval_status FROM carbon_calculations WHERE id=$1", [calcId]);
+      if (!now.is_current || now.approval_status !== "APPROVED") throw new HttpError(409, "This calculation has been superseded");
+    } });
   const credit = (await db.query("SELECT * FROM carbon_credits WHERE record_id=$1", [calc.record_id])).rows[0];
   return { credit, tx: { txHash: out.tx?.txHash || credit.tx_hash, blockNumber: out.tx?.blockNumber ?? credit.block_number } };
 }
@@ -284,8 +290,9 @@ async function cancelCredits(actor, creditId, body, headerKey) {
   const org = await C.one(db, "SELECT * FROM organizations WHERE id=$1", [orgId], "Holder organization not found");
   if (!org.wallet_address) throw new HttpError(422, "Holder organization has no wallet address");
   if (disputeId != null) {
-    const disp = await C.one(db, "SELECT id, credit_id FROM credit_disputes WHERE id=$1", [disputeId], "Dispute not found");
+    const disp = await C.one(db, "SELECT id, credit_id, status FROM credit_disputes WHERE id=$1", [disputeId], "Dispute not found");
     if (disp.credit_id !== creditId) throw new HttpError(400, "Dispute does not belong to this credit batch");
+    if (disp.status !== "UPHELD") throw new HttpError(409, `Credits can be cancelled only for an upheld dispute (this one is ${disp.status})`);
   }
   const ver = (await db.query("SELECT verifier_id FROM verification_records WHERE record_id=$1 AND decision='VERIFIED' ORDER BY id DESC LIMIT 1", [credit.record_id])).rows[0];
   if (ver && ver.verifier_id === actor.id) throw new HttpError(403, "The verifier of a record cannot cancel its credits (separation of duties)");

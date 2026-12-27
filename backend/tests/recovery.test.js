@@ -176,6 +176,30 @@ test("a revert by the contract is permanent: operation FAILED, funds released, r
   assert.equal((await consistency.check()).ok, true, "consistent again after repair");
 });
 
+test("a send that fails does not stall the service key's later transactions", async () => {
+  const wallet = ethers.HDNodeWallet.fromPhrase("test test test test test test test test test test test junk").connect(chain.provider); // Hardhat's public development key 0
+  const saved = chain.roles.admin, send = wallet.sendTransaction.bind(wallet);
+  chain.roles.admin = new ethers.NonceManager(wallet);
+  let n = 0, failed = 0, settled = 0;
+  wallet.sendTransaction = (tx) => (++n % 4 === 0 ? Promise.reject(new Error("socket hang up")) : send(tx));
+  try {
+    for (let i = 0; i < 20; i++) {
+      try { await (await chain.proposeAdmin(env.accounts[7])).wait(); settled++; } catch (e) { assert.match(e.message, /socket hang up/); failed++; }
+    }
+  } finally { chain.roles.admin = saved; }
+  assert.deepEqual([settled, failed], [15, 5]);
+});
+
+test("credits issued on the contract without the registry are reported", async () => {
+  const saved = chain.findEvents;
+  chain.findEvents = async function (name, ...a) { const ev = await saved.call(this, name, ...a); return name === "CreditsIssued" ? [...ev, { args: { recordId: ethers.id("outside"), quantity: 12n }, transactionHash: "0xabc" }] : ev; };
+  try {
+    const rep = await consistency.check();
+    assert.deepEqual(rep.mismatches.filter((m) => m.type === "UNKNOWN_ISSUANCE").map((m) => m.amount), [12]);
+  } finally { chain.findEvents = saved; }
+  assert.equal((await consistency.check()).ok, true);
+});
+
 test("direct contract interaction that bypasses the registry is reported as an unknown on-chain event", async () => {
   const holder = await env.provider.getSigner(env.accounts[4]);
   const c = new ethers.Contract(chain.address, chain.abi, holder);

@@ -64,6 +64,23 @@ test("uploads: content must match extension, executables and oversize files are 
   assert.equal((await f.upload({ projectId: P.id, kind: "FIELD_PHOTO" }, big, "huge.png")).status, 413, "files above the configured limit are refused");
 });
 
+test("a malformed upload is refused and the server keeps answering", async () => {
+  const send = (body, type = "multipart/form-data; boundary=X") => fetch(`${env.base}/api/evidence`, { method: "POST", headers: { authorization: `Bearer ${env.tokens.fieldA}`, "content-type": type }, body });
+  const part = '--X\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n';
+  const bad = [send(part + "cut off"), send("--X\r\nnot a header\r\n\r\nx\r\n--X--\r\n"), send("", "multipart/form-data"), send('--X\r\nContent-Disposition: form-data; name="other"; filename="a.png"\r\n\r\nx\r\n--X--\r\n'),
+    send('--X\r\nContent-Disposition: form-data; name="a[b][c][d]"\r\n\r\nx\r\n--X--\r\n')];
+  for (const r of await Promise.all(bad)) { assert.equal(r.status, 400, await r.text()); }
+  assert.equal((await fetch(`${env.base}/health`)).status, 200);
+});
+
+test("the size limit set by an administrator stops the upload itself", async () => {
+  cfg.runtimeMaxUploadBytes = 1048576;
+  try {
+    const r = await env.as("fieldA").upload({ projectId: P.id, kind: "FIELD_PHOTO" }, Buffer.concat([uniquePng(), Buffer.alloc(1048576)]), "big.png");
+    assert.equal(r.status, 413); assert.match(r.body.error, /larger than the 1 MB limit/);
+  } finally { delete cfg.runtimeMaxUploadBytes; }
+});
+
 test("password policy applies to registration, user creation and password change", async () => {
   const weak = ["short1", "aaaaaaaaaaaaaaaa", "password1234", "janedoe-password"];
   for (const pw of weak) assert.equal((await env.anon.post("/api/auth/register", { name: "Jane Doe", email: "janedoe@test.invalid", password: pw })).status, 400, pw);
