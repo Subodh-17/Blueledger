@@ -8,7 +8,7 @@ Tier 1 of the IPCC 2013 Wetlands Supplement, chapter 4. Each parameter records i
 - **The range is not the accuracy of a site.** The low and high values come from the confidence interval of published regional or world averages. Real sites vary far more.
 - **Field readings barely change the result.** Habitat, climate region, area and dates drive it. Canopy cover only has to reach 10%. Survival rate is recorded but does not change the tonnage.
 - The first assessment covers the surveyed area from the project's start date. Land planted later is therefore credited for time before it was planted, unless each planting is registered as its own project.
-- Additionality is a judgement: accepted or not. Baseline and leakage are amounts, taken from the accepted determinations and never defaulted. Methane and nitrous oxide are not included.
+- Additionality is a judgement: accepted or not. Baseline and leakage are amounts, taken from the accepted determinations and never defaulted. Methane and nitrous oxide are not included. Below 18 ppt salinity the IPCC gives mangroves and tidal marshes a methane emission (Table 4.14), so credits need a measured salinity above 18 ppt.
 
 ```
 additional       = lower_bound − baseline[tCO2e/ha/yr] × area_ha × years − baseline still owed from earlier periods

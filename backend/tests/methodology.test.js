@@ -122,6 +122,14 @@ test("period sequencing: the next assessment starts where the previous ended; ea
   S.rec2 = rec2; S.c2 = c2; S.early = early;
 });
 
+test("credits need a measured salinity above 18 ppt, because methane is not deducted", async () => {
+  const { issuability } = require("../src/services/methodology");
+  const codes = async (salinityPpt, eco = "MANGROVE") => (await issuability({ methodology_version: IPCC, inputs: { salinityPpt }, eligible_credits: 5 }, { ...P, ecosystem_type: eco })).blockers.map((b) => b.code);
+  assert.ok((await codes(null)).includes("SALINITY_UNSET"));
+  for (const s of [5, 18]) assert.ok((await codes(s)).includes("METHANE_NOT_ACCOUNTED"), String(s));
+  for (const c of [await codes(18.5), await codes(null, "SEAGRASS")]) assert.ok(!c.some((x) => /SALINITY|METHANE/.test(x)));
+});
+
 test("rejecting a period without enough canopy does not hand its years to the next survey", async () => {
   const a = env.as("admin"), v = env.as("verifier");
   const poor = await verifiedRecord("2026-10-01", { measurements: { ...recordBody(P.id).measurements, canopy_cover_pct: 5 } });

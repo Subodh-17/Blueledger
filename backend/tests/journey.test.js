@@ -31,7 +31,7 @@ const unlock = () => db.query("UPDATE chain_operations SET locked_until=NULL");
 const onChain = (rec) => chain.getRecord(C.recordChainId(rec));
 
 async function verifiedRecord(date, { areaHa = 30, species = true } = {}) {
-  const r = await collector().post("/api/records", recordBody(S.project.id, { activityDate: date, areaHa, observations: `Journey survey on ${date}: planting plots checked on foot, healthy propagules.`, measurements: { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55, seedlings_planted: 100 } }));
+  const r = await collector().post("/api/records", recordBody(S.project.id, { activityDate: date, areaHa, observations: `Journey survey on ${date}: planting plots checked on foot, healthy propagules.`, measurements: { survival_rate_pct: 80, avg_height_cm: 210, canopy_cover_pct: 55, seedlings_planted: 100, water_salinity_ppt: 28 } }));
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const rec = r.body.record;
   if (species) assert.equal((await collector().put(`/api/records/${rec.id}/species`, { species: [{ name: "Rhizophora mucronata", plantedCount: 70 }, { name: "Avicennia marina", plantedCount: 30 }] })).status, 200);
