@@ -19,13 +19,17 @@ app.set("trust proxy", trustProxy(process.env.TRUST_PROXY));
 app.use(requestId);
 app.use((req, res, next) => { // structured access log: method, path (no query string), status, duration, request id, user id. Never bodies, headers or tokens.
   const t0 = process.hrtime.bigint();
-  res.on("finish", () => { const s = Number(process.hrtime.bigint() - t0) / 1e9; if (req.path !== "/health" && req.path !== "/metrics") metrics.observe(req.method, res.statusCode, s); if (req.path.startsWith("/api")) log.info("request", { requestId: req.id, method: req.method, path: req.baseUrl + req.path, status: res.statusCode, ms: Math.round(s * 1000), userId: req.user?.id }); });
+  res.on("finish", () => { const s = Number(process.hrtime.bigint() - t0) / 1e9; if (req.path !== "/health" && req.path !== "/health/live" && req.path !== "/metrics") metrics.observe(req.method, res.statusCode, s); if (req.path.startsWith("/api")) log.info("request", { requestId: req.id, method: req.method, path: req.baseUrl + req.path, status: res.statusCode, ms: Math.round(s * 1000), userId: req.user?.id }); });
   next();
 });
 if (cfg.corsOrigins.length) app.use(cors({ origin: cfg.corsOrigins }));
 app.use(headers);
 app.use(express.json({ limit: "1mb" }));
 
+// Process liveness only: never queries the database or blockchain RPC.
+app.get("/health/live", (_req, res) => {
+  res.json({ status: "ok" });
+});
 app.get("/health", async (_req, res) => {
   try { await db.query("SELECT 1"); res.json({ status: "ok", database: "connected", ts: new Date().toISOString() }); }
   catch { res.status(503).json({ status: "degraded", database: "unavailable", ts: new Date().toISOString() }); }
