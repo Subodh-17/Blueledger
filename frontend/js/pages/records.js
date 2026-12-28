@@ -18,8 +18,6 @@ export async function queue(ctx, seg, query) {
   };
 }
 
-const txLine = (t) => (t ? html`Transaction ${hash(t.txHash, 8)}${t.blockNumber != null ? ` in block ${t.blockNumber}` : ""}` : "");
-
 export async function detail(ctx, [id]) {
   const d = await ctx.api.get(`/records/${id}`);
   const r = d.record, rep = r.report, isV = ctx.can("VERIFIER"), isField = ctx.can("FIELD_USER");

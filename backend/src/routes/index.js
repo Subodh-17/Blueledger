@@ -394,9 +394,8 @@ router.post("/chain/roles", ...auth, requireRole(ADMIN), wrap(async (req, res) =
 }));
 router.post("/chain/admin/propose", ...auth, requireRole(ADMIN), wrap(async (req, res) => {
   const { account } = req.body || {}; if (!isAddress(account || "")) throw new HttpError(400, "A valid wallet address is required");
-  const t = await chain.proposeAdmin(account); const info = await t.wait();
-  await db.tx((c) => audit.record(c, { actor: req.user, action: "ADMIN_HANDOVER_PROPOSED", entityType: "chain_role", entityId: account, txHash: info.txHash, details: { account } }));
-  res.json({ ok: true, tx: info.txHash, note: "The proposed account must accept from its own wallet (acceptAdmin) before control changes." });
+  const out = await ops.run("ADMIN_PROPOSE", `propose:${account.toLowerCase()}:${require("crypto").randomUUID()}`, { account }, { actor: req.user });
+  res.json({ ok: true, tx: out.tx?.txHash || null, note: "The proposed account must accept from its own wallet (acceptAdmin) before control changes." });
 }));
 router.post("/system/alerts/check", ...auth, requireRole(ADMIN), wrap(async (_req, res) => res.json({ raised: await require("../services/alerts").check() })));
 router.get("/system/consistency", ...auth, requireRole(ADMIN), wrap(async (_req, res) => res.json(await require("../services/consistency").check())));
