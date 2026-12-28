@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Fixed: after an unclear error while sending a blockchain transaction, the server forgot its transaction number and could send a second transaction. It now looks the transaction up by its hash and repeats the same signed bytes (`docs/ARCHITECTURE.md`). Proposing an administrator is stored and recovered like the other operations.
+- Changed: in production, evidence encryption is off only when `EVIDENCE_ENCRYPTION=off` is written out. Unset or damaged settings refuse uploads.
+- Fixed: a request that is never answered ends after two minutes, and the message says that a change may have been saved.
 - Fixed (Android): updating from the published version 2 of the app stopped it from opening, with unsent surveys still in its database. The upgrade now handles both layouts of version 2.
 - Fixed: a project's declared area may no longer exceed its mapped boundary (10% tolerance). Tonnage is proportional to this area. Boundaries that cross themselves are refused.
 - Fixed: after a partial cancellation for an upheld dispute, the remaining credits stayed frozen for ever. An administrator can now resolve the dispute (migration 013).

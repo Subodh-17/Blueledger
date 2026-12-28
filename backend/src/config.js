@@ -15,7 +15,9 @@ if (!jwtSecret || jwtSecret.startsWith("change_this")) {
   if (env.NODE_ENV !== "test") console.warn("[config] JWT_SECRET not set - using an ephemeral development secret");
 }
 
-if (isProd && env.EVIDENCE_ENCRYPTION === "off") console.warn("[config] EVIDENCE_ENCRYPTION=off in production: evidence files are stored unencrypted");
+// Storing evidence unencrypted must be a choice: "off" has to be written out in production. Unset, uploads are refused (services/crypto.js).
+const evidenceEncryption = (env.EVIDENCE_ENCRYPTION || (isProd ? "unset" : "off")).trim().toLowerCase();
+if (isProd && evidenceEncryption === "off") console.warn("[config] EVIDENCE_ENCRYPTION=off in production: evidence files are stored unencrypted");
 if (isProd && jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters in production");
 
 module.exports = {
@@ -60,7 +62,7 @@ module.exports = {
   publicBaseUrl: env.PUBLIC_BASE_URL || `http://localhost:${Number(env.PORT || 3001)}`,
   mail: { transport: env.MAIL_TRANSPORT || (isProd ? "smtp" : "outbox"), smtpUrl: env.SMTP_URL, from: env.MAIL_FROM || "Blue Carbon Registry <no-reply@localhost>", resetMinutes: Number(env.PASSWORD_RESET_MINUTES || 30) },
   scan: { policy: env.MALWARE_SCAN || (isProd ? "required" : "optional"), host: env.CLAMAV_HOST || "127.0.0.1", port: Number(env.CLAMAV_PORT || 3310), timeoutMs: Number(env.CLAMAV_TIMEOUT_MS || 20000) },
-  encryption: { mode: env.EVIDENCE_ENCRYPTION || "off", current: env.EVIDENCE_KEK_CURRENT, previous: env.EVIDENCE_KEK_PREVIOUS },
+  encryption: { mode: evidenceEncryption, current: env.EVIDENCE_KEK_CURRENT, previous: env.EVIDENCE_KEK_PREVIOUS },
   orgQuotaBytes: Number(env.EVIDENCE_ORG_QUOTA_MB || 2048) * 1024 * 1024,
   inspectMaxBytes: Number(env.INSPECT_MAX_MB || 10) * 1024 * 1024,
   alertBacklogSeconds: Number(env.ALERT_BACKLOG_SECONDS || 900),

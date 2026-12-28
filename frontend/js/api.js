@@ -20,7 +20,6 @@ function sanitizeApiBase(rawBase) {
   return "";
 }
 export const getApiBase = () => (typeof window !== "undefined" && sanitizeApiBase(window.__API_BASE__ || window.localStorage?.getItem("API_BASE") || "")) || "";
-export const setApiBase = (base) => { if (typeof window !== "undefined" && window.localStorage) { const clean = sanitizeApiBase(base); clean ? localStorage.setItem("API_BASE", clean) : localStorage.removeItem("API_BASE"); } };
 const apiUrl = (path) => `${getApiBase()}/api${path}`;
 
 function fail(res, data) {
@@ -29,6 +28,7 @@ function fail(res, data) {
   const detail = d && !d.operationId && !d.txHash && shown.length ? " — " + (d.failed ? d.failed.map((f) => f.detail).join("; ") : shown.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("; ")) : "";
   return Object.assign(new Error((data?.error || `Request failed (${res.status})`) + detail), { status: res.status, details: d, requestId: data?.requestId });
 }
+const ANSWER_LIMIT = 120000; // ms; longer than a sleeping server's start and a blockchain confirmation
 const WAKE_WAITS = [2000, 4000, 8000, 12000, 15000]; // ms; a sleeping server usually answers within a minute
 /** The host answers 502-504 itself while the server starts. The server's own errors are JSON. */
 const isWaking = (res) => [502, 503, 504].includes(res.status) && !(res.headers.get("content-type") || "").includes("json");
@@ -42,12 +42,16 @@ async function request(method, path, body, extra) {
   const waits = method === "GET" || path === "/auth/login" ? WAKE_WAITS : [];
   try {
     for (let i = 0; ; i++) {
-      res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ANSWER_LIMIT) });
       if (!isWaking(res) || i >= waits.length) break;
       await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
-  catch { throw Object.assign(new Error("The server cannot be reached. Check your connection and try again."), { network: true }); }
+  catch (e) {
+    const late = e.name === "TimeoutError";
+    throw Object.assign(new Error(!late ? "The server cannot be reached. Check your connection and try again."
+      : method === "GET" ? "The server did not answer in time. Try again." : "The server did not answer in time. Your change may still have been saved: reload the page and check before you repeat it."), { network: true });
+  }
   finally { clearTimeout(slow); }
   if (isWaking(res)) throw Object.assign(new Error("The server is not ready yet. Try again in a minute."), { status: res.status });
   const data = (res.headers.get("content-type") || "").includes("json") ? await res.json().catch(() => null) : null;

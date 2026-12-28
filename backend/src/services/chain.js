@@ -21,13 +21,14 @@ const REQUIRED_FUNCTIONS = ["admin", "registerProject", "anchorRecord", "reancho
 
 /** Permanent = the contract/signer rejected the call (retrying the same call will not help). Transient = network/RPC problem. */
 class ChainError extends Error {
-  constructor(message, { permanent = false, timeout = false } = {}) { super(message); this.permanent = permanent; this.timeout = timeout; }
+  constructor(message, { permanent = false, timeout = false, unknown = false } = {}) { super(message); this.permanent = permanent; this.timeout = timeout; this.unknown = unknown; }
 }
 function classify(e) {
   const reason = e.reason || e.revert?.args?.[0] || e.shortMessage || e.message || "unknown error";
   if (e instanceof ChainError) return e;
   if (e.code === "TRANSACTION_REPLACED") return new ChainError(`Transaction was replaced or cancelled (${e.reason || "replaced"})`);
   if (e.code === "CALL_EXCEPTION" || e.code === "ACTION_REJECTED" || e.code === "INSUFFICIENT_FUNDS" || e.revert) return new ChainError(reason, { permanent: true });
+  if (e.code === "NONCE_EXPIRED" || e.code === "REPLACEMENT_UNDERPRICED") return new ChainError("Another transaction already holds this account's next transaction number; a new number is read before the next attempt");
   if (e.code === "TIMEOUT") return new ChainError("Timed out waiting for the blockchain network", { timeout: true });
   return new ChainError(`Blockchain network error: ${reason}`);
 }
@@ -38,7 +39,7 @@ class Mutex {
 }
 
 class ChainService {
-  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.deployment = null; }
+  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.deployment = null; this.sent = new Map(); }
 
   async init() {
     this.lastTry = Date.now();
@@ -90,7 +91,7 @@ class ChainService {
         if (this.accounts.length < 3) throw new Error("Local mode needs at least 3 unlocked accounts (start a local development node)");
         this.roles = { admin: this.accounts[0], verifier: this.accounts[1], registrar: this.accounts[2] };
       } else {
-        const mk = (k, n) => { if (!k) throw new Error(`${n} is required when CHAIN_MODE=keys`); return new ethers.NonceManager(new ethers.Wallet(k, this.provider)); };
+        const mk = (k, n) => { if (!k) throw new Error(`${n} is required when CHAIN_MODE=keys`); return new ethers.Wallet(k, this.provider); };
         this.roles = { admin: mk(cfg.adminKey, "CHAIN_ADMIN_PRIVATE_KEY"), verifier: mk(cfg.verifierKey, "CHAIN_VERIFIER_PRIVATE_KEY"), registrar: mk(cfg.registrarKey, "CHAIN_REGISTRAR_PRIVATE_KEY") };
       }
       this.adminAddress = await this.readContract.admin();
@@ -133,23 +134,64 @@ class ChainService {
       const signer = this.signerFor(role, wallet);
       try {
         const contract = this.readContract.connect(signer);
-        // Estimate first, so every failure before the actual send is known not to have broadcast anything (notSent).
-        try { await contract[method].estimateGas(...args); } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
-        let tx;
+        // Every failure before the actual send is known not to have broadcast anything (notSent).
+        let signed;
         try {
-          tx = await contract[method](...args);
-        } catch (e) {
-          // NonceManager counts a failed send too. Re-read the count after every failure, network errors included: if the
-          // transaction did reach the node its pending count has it, and if not, a skipped number stalls all later ones.
-          signer.reset?.();
-          throw e;
-        }
-        const from = await signer.getAddress();
-        return this.handleFor(tx, from);
+          const gasLimit = await contract[method].estimateGas(...args);
+          if (signer instanceof ethers.BaseWallet) signed = await this.sign(signer, { ...(await contract[method].populateTransaction(...args)), gasLimit });
+        } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
+        if (signed) return await this.broadcast(signed);
+        return this.handleFor(await contract[method](...args), await signer.getAddress()); // CHAIN_MODE=local: the development node signs
       } catch (e) {
         throw classify(e);
       }
     });
+  }
+
+  /** Sign with the next free transaction number. Signing here, not in the node, gives the hash before anything is sent. */
+  async sign(signer, tx) {
+    const from = await signer.getAddress(), nonce = await this.nextNonce(from);
+    const { from: _from, ...full } = await signer.populateTransaction({ ...tx, nonce });
+    const raw = await signer.signTransaction(full);
+    return { raw, hash: ethers.keccak256(raw), from, nonce };
+  }
+
+  /**
+   * The node's pending count, moved past our own accepted transactions that this node does not count yet (load-balanced
+   * providers lag). A number whose transaction the network does not know is used again: two transactions with one number can
+   * never both be mined, while a skipped number stalls every later one.
+   */
+  async nextNonce(from) {
+    let nonce = await this.provider.getTransactionCount(from, "pending");
+    const sent = this.sent.get(from);
+    for (const n of sent?.keys() || []) if (n < nonce) sent.delete(n);
+    for (let t; (t = sent?.get(nonce)); nonce++) {
+      const waiting = t.accepted && Date.now() - t.at < cfg.dropGraceMs;
+      if (!waiting && (await this.receiptFor(t.hash)).status === "UNKNOWN") break;
+    }
+    return nonce;
+  }
+
+  /**
+   * Send a signed transaction. An error does not mean that it was not sent, so its hash is looked up, and the same signed
+   * bytes are sent once more (a node takes one transaction once). Still unknown: the caller gets the hash, and the operation
+   * is settled from the chain later (chainOps.js), never by sending something new now.
+   */
+  async broadcast({ raw, hash, from, nonce }) {
+    const note = (accepted) => { if (!this.sent.has(from)) this.sent.set(from, new Map()); this.sent.get(from).set(nonce, { hash, accepted, at: Date.now() }); };
+    for (const first of [true, false]) {
+      let tx;
+      try { tx = await this.provider.broadcastTransaction(raw); } catch (e) {
+        tx = await this.provider.getTransaction(hash).catch(() => null);
+        // Only a first refusal proves that no node has it: too little money, or another transaction holds the number.
+        if (!tx && first && ["INSUFFICIENT_FUNDS", "REPLACEMENT_UNDERPRICED"].includes(e.code)) throw Object.assign(classify(e), { notSent: true });
+      }
+      if (tx) { note(true); return this.handleFor(tx, from); }
+    }
+    note(false);
+    return { hash, from, nonce, chainId: this.chainId, contract: this.address, wait: async () => {
+      throw Object.assign(new ChainError("It is not known whether the network received the transaction", { timeout: true, unknown: true }), { txHash: hash });
+    } };
   }
 
   /** A broadcast transaction: its identity, and wait() for the receipt at the required depth. */
@@ -217,10 +259,9 @@ class ChainService {
         const head = Number(await this.provider.send("eth_blockNumber", [])), num = Number(rc.blockNumber);
         const blk = await this.provider.send("eth_getBlockByNumber", [rc.blockNumber, false]);
         if (!blk || blk.hash !== rc.blockHash) return { status: "UNKNOWN", txHash: hash, reason: "reorganised" };
-        // depth guard moved above rc.status check
+        // Depth before outcome: a failure in a block that can still be reorganised away is not final either.
         if (head - num + 1 < cfg.confirmations) return { status: "PENDING", txHash: hash, confirmations: head - num + 1 };
         if (rc.status !== "0x1") return { status: "FAILED", txHash: hash, blockNumber: num };
-        // depth guard moved above rc.status check
         return { status: "CONFIRMED", txHash: hash, blockNumber: num, blockHash: rc.blockHash, gasUsed: BigInt(rc.gasUsed).toString(), from: rc.from, chainId: this.chainId, contract: this.address };
       }
       return { status: (await this.provider.send("eth_getTransactionByHash", [hash])) ? "PENDING" : "UNKNOWN", txHash: hash };
@@ -284,6 +325,7 @@ class ChainService {
   cancelCredits(recordId32, holderWallet, amount, caseHash32, ref, adminWallet) {
     return this.submit("admin", adminWallet, "cancelCredits", [recordId32, holderWallet, amount, caseHash32, ref]);
   }
+  async pendingAdmin() { await this.ensure(); try { return await this.readContract.pendingAdmin(); } catch (e) { throw classify(e); } }
   proposeAdmin(account) { return this.submit("admin", null, "proposeAdmin", [account]); }
   /** Current on-chain role holders, reconstructed from RoleChanged events and candidate wallets, confirmed live against the contract. */
   async roleHolders(extraCandidates = []) {

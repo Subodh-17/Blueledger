@@ -23,8 +23,19 @@ request ─▶ validate (DB) ─▶ store operation (idempotency key) ─▶ cla
         ─▶ probe chain (already done?) ─▶ submit tx ─▶ store tx hash ─▶ wait receipt
         ─▶ CONFIRMED ─▶ apply to registry in one DB transaction ─▶ COMPLETED
 ```
-Handlers: `PROJECT_REGISTER`, `RECORD_ANCHOR`, `VERIFICATION`, `CREDIT_ISSUE`, `CREDIT_TRANSFER`, `CREDIT_RETIRE`, `ROLE_CHANGE`. Each defines `submit`, an optional `probe` (detects that the effect already exists on-chain) and an idempotent `finalize`.
+Handlers: `PROJECT_REGISTER`, `RECORD_ANCHOR`, `VERIFICATION`, `CREDIT_ISSUE`, `CREDIT_TRANSFER`, `CREDIT_RETIRE`, `ROLE_CHANGE`, `ADMIN_PROPOSE`, `CREDIT_FREEZE`, `CREDIT_CANCEL`. Each defines `submit`, an optional `probe` (detects that the effect already exists on-chain) and an idempotent `finalize`.
 Errors are classified as **permanent** (contract/signer rejection → `FAILED`, HTTP 409) or **transient** (network → stored and retried, HTTP 503). A receipt with status 0 is a failure; an HTTP 200 from the RPC is never treated as confirmation.
+
+With service keys the server signs each transaction itself, so it knows the hash before sending:
+
+| Seen while sending | Meaning | What happens |
+|---|---|---|
+| Error before sending (estimate, number, signing) | Not broadcast | Stored and retried |
+| Too little money, or the number is held by another transaction | Refused for certain | Not broadcast; a new number is read next time |
+| Any other error, and the hash is found | Broadcast | Continues as submitted |
+| Any other error, and the hash is not found | Unknown | The same signed bytes are sent once more. If still unknown, the hash is stored and nothing new is sent until `TX_DROP_GRACE_MS` has passed and the chain shows no effect |
+
+The next number is the node's pending count, moved past accepted transactions the node does not count yet. A number is used again only when the network does not know its transaction, because two transactions with one number can never both be mined. This memory is per process: run one API process per signing key.
 
 ## State machines
 Record: `DRAFT → SUBMITTED → UNDER_REVIEW → VERIFIED | REJECTED | NEEDS_REVISION`; `NEEDS_REVISION → SUBMITTED` (revision + 1, evidence reset to pending, re-anchored).

@@ -4,15 +4,15 @@
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **SIH Problem Statement:** SIH25038  
 **Baseline:** Increment 3  
-**Status:** Comprehensive Architecture & Offline Sync Specification  
+**Status:** Design written before the app was built. The app now exists in [`android/`](../android/); section 8 describes it. Where the two differ, the code is right.  
 
 ---
 
-### 1. Executive Summary & Context
+### 1. Purpose
 
 The SIH25038 Blue Carbon Registry and MRV platform requires reliable, high-integrity data collection from remote coastal wetland restoration sites (mangroves, tidal salt marshes, seagrass meadows). In field environments, cellular connectivity is frequently unavailable or degraded, demanding an **offline-first native mobile application architecture**.
 
-An audit of the repository confirms that no native Android codebase (Java/Kotlin, Gradle build files, or Android manifests) was included in the increment baseline. The current web interface provides PWA capabilities (`frontend/manifest.webmanifest`, `frontend/sw.js`). This specification provides the **production architectural blueprint, Room database schema, REST API contract, idempotency model, EXIF/GPS cryptographic provenance protocol, and a test harness** for developing and integrating the official SIH25038 Android Field App.
+This guide holds the architecture, the Room database schema, the REST API contract, the rules against duplicate uploads, how photos are tied to a place and time, and a `curl` script that plays the app's part against a local server.
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TD
     UI --> RoomDB
     Security --> RoomDB
     RoomDB --> WorkMgr
-    WorkMgr --"HTTPS (mTLS / Bearer JWT)"--> AuthSvc
+    WorkMgr --"HTTPS (Bearer JWT)"--> AuthSvc
     WorkMgr --"HTTPS (Draft Records)"--> RecordSvc
     WorkMgr --"HTTPS (Multipart + SHA-256)"--> EvidenceSvc
     WorkMgr --"HTTPS (RFC 7946 GeoJSON)"--> GeoSvc
@@ -167,7 +167,7 @@ Field records must carry unimpeachable geospatial provenance. The mobile client 
 
 ### 5. Offline-First SQLite (Room) Database Schema
 
-The Android client maintains a robust local SQLite store via Android Jetpack Room:
+The app keeps its data in a local SQLite database through Jetpack Room:
 
 ```sql
 -- Local cache of assigned projects
