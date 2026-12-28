@@ -29,15 +29,27 @@ function fail(res, data) {
   const detail = d && !d.operationId && !d.txHash && shown.length ? " — " + (d.failed ? d.failed.map((f) => f.detail).join("; ") : shown.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("; ")) : "";
   return Object.assign(new Error((data?.error || `Request failed (${res.status})`) + detail), { status: res.status, details: d, requestId: data?.requestId });
 }
+const WAKE_WAITS = [2000, 4000, 8000, 12000, 15000]; // ms; a sleeping server usually answers within a minute
+/** The host answers 502-504 itself while the server starts. The server's own errors are JSON. */
+const isWaking = (res) => [502, 503, 504].includes(res.status) && !(res.headers.get("content-type") || "").includes("json");
 async function request(method, path, body, extra) {
   const headers = { ...extra }; const t = getToken();
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   let res;
   const slow = setTimeout(() => window.dispatchEvent(new Event("api-slow")), 4000); // free hosting stops the API when idle
-  try { res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined }); }
+  // Only reads and sign-in are sent again: any other request may already have been carried out.
+  const waits = method === "GET" || path === "/auth/login" ? WAKE_WAITS : [];
+  try {
+    for (let i = 0; ; i++) {
+      res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      if (!isWaking(res) || i >= waits.length) break;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
   catch { throw Object.assign(new Error("The server cannot be reached. Check your connection and try again."), { network: true }); }
   finally { clearTimeout(slow); }
+  if (isWaking(res)) throw Object.assign(new Error("The server is not ready yet. Try again in a minute."), { status: res.status });
   const data = (res.headers.get("content-type") || "").includes("json") ? await res.json().catch(() => null) : null;
   if (!res.ok) throw fail(res, data);
   return data;

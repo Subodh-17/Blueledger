@@ -1,0 +1,41 @@
+// frontend/js/api.js while the free host starts a sleeping server: it answers 502 with an HTML page before the server is up.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const source = fs.readFileSync(path.join(__dirname, "..", "..", "frontend", "js", "api.js"), "utf8");
+const page502 = () => new Response("<html>Bad Gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+async function call(answers, run) {
+  const saved = { fetch: global.fetch, setTimeout: global.setTimeout };
+  let calls = 0;
+  global.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  global.window = { location: { origin: "http://localhost" }, dispatchEvent() {} };
+  global.fetch = async () => answers[Math.min(calls++, answers.length - 1)]();
+  global.setTimeout = (fn, ms) => (ms === 4000 && !calls ? 0 : saved.setTimeout(fn, 0)); // the waits take no time here
+  try {
+    const { api } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+    return { data: await run(api), calls };
+  } catch (error) { return { error, calls }; } finally { Object.assign(global, saved); delete global.window; delete global.sessionStorage; }
+}
+
+test("reads and sign-in wait for a sleeping server", async () => {
+  const read = await call([page502, page502, () => json(200, { ok: 1 })], (api) => api.get("/projects"));
+  assert.deepEqual([read.data, read.calls], [{ ok: 1 }, 3]);
+  const login = await call([page502, () => json(200, { token: "t" })], (api) => api.post("/auth/login", {}));
+  assert.deepEqual([login.data, login.calls], [{ token: "t" }, 2]);
+});
+
+test("an action is never sent twice", async () => {
+  const { error, calls } = await call([page502], (api) => api.post("/credits/retire", {}));
+  assert.equal(calls, 1); assert.equal(error.status, 502); assert.match(error.message, /not ready yet/);
+});
+
+test("the server's own 503 is shown at once, and waiting ends", async () => {
+  const own = await call([() => json(503, { error: "The database is unavailable" })], (api) => api.get("/projects"));
+  assert.equal(own.calls, 1); assert.match(own.error.message, /database is unavailable/);
+  const never = await call([page502], (api) => api.get("/projects"));
+  assert.equal(never.calls, 6); assert.match(never.error.message, /not ready yet/);
+});
