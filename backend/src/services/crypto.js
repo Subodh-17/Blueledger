@@ -10,19 +10,32 @@
 // The GCM additional-authenticated-data binds ciphertext to the plaintext SHA-256 so blobs cannot be swapped between evidence rows.
 const crypto = require("crypto");
 const cfg = require("../config").encryption;
+const { HttpError } = require("../utils/http");
 
 function parseKey(s) {
   if (!s) return null;
-  const i = s.indexOf(":"); const id = s.slice(0, i), key = Buffer.from(s.slice(i + 1), "base64");
-  if (!id || key.length !== 32) throw new Error("Evidence key must be '<id>:<base64 of 32 bytes>'");
+  const i = s.indexOf(":"), id = s.slice(0, i).trim(), text = s.slice(i + 1).trim(), key = Buffer.from(text, "base64");
+  // Buffer.from skips characters that are not base64, so a damaged key could still give 32 bytes: compare it with its own encoding.
+  if (i < 1 || !id || key.length !== 32 || key.toString("base64").replace(/=+$/, "") !== text.replace(/=+$/, "")) throw new Error("Evidence key must be '<id>:<base64 of 32 bytes>'");
   return { id, key };
 }
 const keys = () => {
   const cur = parseKey(cfg.current), prev = (cfg.previous || "").split(",").filter(Boolean).map(parseKey);
-  return { current: cur, all: new Map([...(cur ? [cur] : []), ...prev].map((k) => [k.id, k.key])) };
+  const all = new Map();
+  for (const k of [...(cur ? [cur] : []), ...prev]) {
+    if (all.has(k.id) && !all.get(k.id).equals(k.key)) throw new Error(`Two different evidence keys have the id ${k.id}`);
+    all.set(k.id, k.key);
+  }
+  return { current: cur, all };
 };
 const enabled = () => cfg.mode !== "off";
-function assertConfigured() { if (enabled() && !keys().current) throw new Error("EVIDENCE_ENCRYPTION is enabled but EVIDENCE_KEK_CURRENT is not set"); }
+/** Why evidence cannot be stored safely, or null. Names settings and key ids only, never key material. */
+function problem() {
+  if (cfg.mode === "off") return null;
+  if (cfg.mode !== "required") return "EVIDENCE_ENCRYPTION must be 'required' or, to store files unencrypted on purpose, 'off'";
+  try { return keys().current ? null : "EVIDENCE_ENCRYPTION is enabled but EVIDENCE_KEK_CURRENT is not set"; } catch (e) { return e.message; }
+}
+function assertConfigured() { const p = problem(); if (p) throw new HttpError(503, `Evidence cannot be stored until its encryption is configured; nothing was stored (${p})`); }
 
 const wrap = (kek, dk, aad) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", kek, iv); c.setAAD(aad); const ct = Buffer.concat([c.update(dk), c.final()]); return [iv, c.getAuthTag(), ct].map((b) => b.toString("base64")).join("."); };
 const unwrap = (kek, w, aad) => { const [iv, tag, ct] = w.split(".").map((x) => Buffer.from(x, "base64")); const d = crypto.createDecipheriv("aes-256-gcm", kek, iv); d.setAAD(aad); d.setAuthTag(tag); return Buffer.concat([d.update(ct), d.final()]); };
@@ -35,7 +48,8 @@ function encrypt(plain, plainSha256) {
   return { stored: Buffer.concat([iv, c.getAuthTag(), ct]), keyId: current.id, wrappedKey: wrap(current.key, dk, Buffer.from(current.id)) };
 }
 function decrypt(stored, { keyId, wrappedKey }, plainSha256) {
-  const kek = keys().all.get(keyId);
+  let kek;
+  try { kek = keys().all.get(keyId); } catch (e) { throw Object.assign(e, { code: "KEY_UNAVAILABLE" }); } // a wrong setting, not a damaged file
   if (!kek) throw Object.assign(new Error(`Key ${keyId} is not available: cannot decrypt this evidence`), { code: "KEY_UNAVAILABLE" });
   const dk = unwrap(kek, wrappedKey, Buffer.from(keyId));
   const iv = stored.subarray(0, 12), tag = stored.subarray(12, 28), ct = stored.subarray(28);
@@ -53,4 +67,4 @@ async function rewrapAll(db) {
   return out;
 }
 const generateKey = (id) => `${id}:${crypto.randomBytes(32).toString("base64")}`;
-module.exports = { enabled, encrypt, decrypt, rewrapAll, generateKey, assertConfigured };
+module.exports = { enabled, problem, encrypt, decrypt, rewrapAll, generateKey, assertConfigured };

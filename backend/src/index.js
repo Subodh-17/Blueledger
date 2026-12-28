@@ -28,6 +28,8 @@ const log = require("./utils/log");
     }
   }
 
+  const encryptionProblem = require("./services/crypto").problem();
+  if (encryptionProblem) log.error("evidence uploads are refused", { reason: encryptionProblem });
   await settings.load().catch((e) => log.warn("settings not loaded", { error: e.message }));
   const st = await chain.init();
   const server = app.listen(cfg.port, "0.0.0.0", () => {

@@ -104,6 +104,32 @@ test("evidence encrypted at rest: ciphertext on disk, hash of plaintext recorded
 });
 const S = {};
 
+test("a missing or damaged encryption setting refuses uploads, stores nothing, and never blames the file", async () => {
+  const good = cfg.encryption.current, count = async () => (await db.query("SELECT COUNT(*)::int n FROM evidence")).rows[0].n, before = await count();
+  const files = fs.readdirSync(cfg.uploadDir).length, raw = good.slice(3);
+  const set = (mode, current, previous = "") => Object.assign(cfg.encryption, { mode, current, previous });
+  try {
+    for (const [mode, current, previous] of [["unset"], ["on", good], ["required", undefined], ["required", raw], ["required", `k1:${raw.slice(0, 20)}`], ["required", `k1:!${raw}`], ["required", good, cryptoSvc.generateKey("k1")]]) {
+      set(mode, current, previous);
+      const r = await up(png());
+      assert.equal(r.status, 503, `${mode} ${JSON.stringify(r.body)}`); assert.match(r.body.error, /nothing was stored/);
+      assert.ok(!r.body.error.includes(raw.slice(0, 20)), "no key material in the answer");
+      const s = (await env.as("admin").get("/api/system/status")).body.evidenceStorage.encryption;
+      assert.ok(s.problem && !s.problem.includes(raw.slice(0, 20)));
+    }
+    const dl = await fetch(`${env.base}/api/evidence/${S.encId}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } });
+    assert.equal(dl.status, 503, "a wrong key setting is not reported as a changed file");
+    assert.deepEqual([await count(), fs.readdirSync(cfg.uploadDir).length], [before, files]);
+  } finally { set("required", good); }
+});
+
+test("in production encryption is off only when that is written out", () => {
+  const { spawnSync } = require("node:child_process");
+  const mode = (value) => { const e = { ...process.env, NODE_ENV: "production", JWT_SECRET: "x".repeat(48), EVIDENCE_ENCRYPTION: value };
+    return spawnSync(process.execPath, ["-p", "require('./src/config').encryption.mode"], { cwd: path.join(__dirname, ".."), env: e, encoding: "utf8" }).stdout.trim(); };
+  assert.deepEqual([mode(""), mode("OFF"), mode("required")], ["unset", "off", "required"]);
+});
+
 test("key rotation re-wraps data keys without rewriting files; a missing key fails closed", async () => {
   const k1 = cfg.encryption.current;
   cfg.encryption.current = cryptoSvc.generateKey("k2"); cfg.encryption.previous = k1;
