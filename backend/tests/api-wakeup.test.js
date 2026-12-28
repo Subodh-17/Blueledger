@@ -39,3 +39,10 @@ test("the server's own 503 is shown at once, and waiting ends", async () => {
   const never = await call([page502], (api) => api.get("/projects"));
   assert.equal(never.calls, 6); assert.match(never.error.message, /not ready yet/);
 });
+
+test("a server that never answers is reported, and an action is not said to have failed", async () => {
+  const late = () => { throw new DOMException("timed out", "TimeoutError"); };
+  const read = await call([late], (api) => api.get("/projects")), write = await call([late], (api) => api.post("/projects", {}));
+  assert.match(read.error.message, /did not answer in time\. Try again/);
+  assert.match(write.error.message, /may still have been saved/); assert.equal(write.calls, 1);
+});
