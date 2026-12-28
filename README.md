@@ -68,7 +68,7 @@ Browser (vanilla ES-module SPA, responsive) ──REST/JWT──▶ Node.js / Ex
 | Calculate a carbon assessment | | | ✔ | ✔ |
 | Register projects, manage users and organizations, grant on-chain roles | | | | ✔ |
 | Approve assessments and issue credits | | | | ✔ |
-| Transfer / retire credits | | own holdings | | on behalf of a holder |
+| Transfer / retire credits | | own holdings | | on behalf of a holder (local mode only) |
 | Audit log | | | ✔ | ✔ (+ integrity check) |
 | Blockchain operations, reconciliation, system status | | | | ✔ |
 
@@ -96,7 +96,7 @@ npm run db:migrate      # apply pending migrations (001–014, see database/migr
 npm run db:reset        # DROP SCHEMA public and re-apply (refuses when NODE_ENV=production)
 npm run db:seed         # load the illustrative reference dataset (resets all data; needs the blockchain network)
 ```
-Migrations 004–013 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), credit cancellation (011), and the supply conservation constraint (`retired + cancelled <= issued`, 012), and closing an upheld dispute after its credits are cancelled (013).
+Migrations 004–014 add: methodology reviews and project determinations (004), chain-operation recovery (005), password resets, token revocation and evidence encryption columns (006), evidence provenance (007), notifications, runtime settings and idempotent client references (008), geospatial/species extensions (009), credit disputes (010), credit cancellation (011), the supply conservation constraint (`retired + cancelled <= issued`, 012), closing an upheld dispute after its credits are cancelled (013), and determination deductions plus holder wallet-request tracking (014, `014_determination_deductions.sql`).
 Migration 003 renames provenance values, adds the durable `chain_operations` table, credit batch codes, assessment versions and file-metadata columns. The audit log is append-only (database trigger) and hash-chained.
 
 ## 8. Blockchain network and contract

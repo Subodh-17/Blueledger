@@ -181,10 +181,11 @@ test("a send that fails does not stall the service key's later transactions", as
   const saved = chain.roles.admin, send = wallet.sendTransaction.bind(wallet);
   chain.roles.admin = new ethers.NonceManager(wallet);
   let n = 0, failed = 0, settled = 0;
-  wallet.sendTransaction = (tx) => (++n % 4 === 0 ? Promise.reject(new Error("socket hang up")) : send(tx));
+  // Simulate a definite pre-broadcast rejection (ambiguous socket/timeout errors must not reset NonceManager).
+  wallet.sendTransaction = (tx) => (++n % 4 === 0 ? Promise.reject(Object.assign(new Error("nonce has already been used"), { code: "NONCE_EXPIRED" })) : send(tx));
   try {
     for (let i = 0; i < 20; i++) {
-      try { await (await chain.proposeAdmin(env.accounts[7])).wait(); settled++; } catch (e) { assert.match(e.message, /socket hang up/); failed++; }
+      try { await (await chain.proposeAdmin(env.accounts[7])).wait(); settled++; } catch (e) { assert.match(e.message, /nonce has already been used/); failed++; }
     }
   } finally { chain.roles.admin = saved; }
   assert.deepEqual([settled, failed], [15, 5]);

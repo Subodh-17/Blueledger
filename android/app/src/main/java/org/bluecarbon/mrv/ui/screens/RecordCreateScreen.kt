@@ -41,6 +41,8 @@ fun RecordCreateScreen(
     var salinityText by remember { mutableStateOf("") }
     var seedlingsText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    val allowedEcosystems = remember { setOf("MANGROVE", "SEAGRASS", "SALT_MARSH") }
+    var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -150,7 +152,23 @@ fun RecordCreateScreen(
             }
 
             Button(
+                enabled = !isSubmitting,
                 onClick = {
+                    if (isSubmitting) return@Button
+                    val dateStr = activityDate.trim()
+                    val dateValid = Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateStr) && run {
+                        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+                        try { sdf.parse(dateStr) != null } catch (_: Exception) { false }
+                    }
+                    if (!dateValid) {
+                        errorMessage = "Activity date must be a valid date in YYYY-MM-DD format"
+                        return@Button
+                    }
+                    val eco = ecosystemType.trim().uppercase(Locale.US)
+                    if (eco !in allowedEcosystems) {
+                        errorMessage = "Ecosystem must be one of MANGROVE, SEAGRASS, or SALT_MARSH"
+                        return@Button
+                    }
                     val area = areaHaText.toDoubleOrNull()
                     val canopy = canopyCoverText.toDoubleOrNull()
                     val seedlings = seedlingsText.trim().toIntOrNull()
@@ -174,6 +192,7 @@ fun RecordCreateScreen(
                     }
 
                     errorMessage = null
+                    isSubmitting = true
                     scope.launch {
                         try {
                             val measurements = mutableMapOf<String, Any>(
@@ -186,9 +205,9 @@ fun RecordCreateScreen(
                                 projectId = projectId,
                                 projectCode = projectCode,
                                 activityType = activityType,
-                                activityDate = activityDate.trim(),
+                                activityDate = dateStr,
                                 areaHa = area,
-                                ecosystemType = ecosystemType.trim().uppercase(),
+                                ecosystemType = eco,
                                 methodologyVersion = "IPCC-WS2013-T1-v1",
                                 measurements = measurements,
                                 notes = notes.trim().ifBlank { null },
@@ -198,6 +217,8 @@ fun RecordCreateScreen(
                             onAttachEvidence(draft.localId)
                         } catch (e: Exception) {
                             errorMessage = e.message ?: "Unable to create record"
+                        } finally {
+                            isSubmitting = false
                         }
                     }
                 },
