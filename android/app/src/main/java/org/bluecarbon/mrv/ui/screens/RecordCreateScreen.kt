@@ -173,7 +173,7 @@ fun RecordCreateScreen(
                     val canopy = canopyCoverText.toDoubleOrNull()
                     val seedlings = seedlingsText.trim().toIntOrNull()
 
-                    if (area == null || area < 0.01) {
+                    if (area == null || !area.isFinite() || area < 0.01) {
                         errorMessage = "Area must be at least 0.01 hectares"
                         return@Button
                     }
