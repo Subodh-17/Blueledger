@@ -46,3 +46,25 @@ test("a server that never answers is reported, and an action is not said to have
   assert.match(read.error.message, /did not answer in time\. Try again/);
   assert.match(write.error.message, /may still have been saved/); assert.equal(write.calls, 1);
 });
+
+// The live site calls the API on another address. The host's own 502 has no CORS header, so the browser hides it and fetch rejects.
+const blocked = () => { throw new TypeError("Failed to fetch"); };
+
+test("reads and sign-in also wait when the browser hides the host's 502", async () => {
+  const read = await call([blocked, blocked, () => json(200, { ok: 1 })], (api) => api.get("/config"));
+  assert.deepEqual([read.data, read.calls], [{ ok: 1 }, 3]);
+  const login = await call([blocked, page502, () => json(200, { token: "t" })], (api) => api.post("/auth/login", {}));
+  assert.deepEqual([login.data, login.calls], [{ token: "t" }, 3]);
+  const never = await call([blocked], (api) => api.get("/projects"));
+  assert.equal(never.calls, 6); assert.equal(never.error.network, true); assert.match(never.error.message, /cannot be reached/);
+});
+
+test("a hidden answer to an action is not sent again, and an offline visitor does not wait", async () => {
+  const write = await call([blocked], (api) => api.post("/credits/retire", {}));
+  assert.equal(write.calls, 1); assert.equal(write.error.network, true);
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  try {
+    const offline = await call([blocked], (api) => api.get("/projects"));
+    assert.equal(offline.calls, 1); assert.match(offline.error.message, /Check your connection/);
+  } finally { delete navigator.onLine; }
+});

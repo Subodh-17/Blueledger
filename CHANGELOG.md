@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Fixed: the live website gave up at once while its server was starting, because the browser hides the host's 502 page from another address. Reading and sign-in now wait for it.
 - Fixed: after an unclear error while sending a blockchain transaction, the server forgot its transaction number and could send a second transaction. It now looks the transaction up by its hash and repeats the same signed bytes (`docs/ARCHITECTURE.md`). Proposing an administrator is stored and recovered like the other operations.
 - Changed: in production, evidence encryption is off only when `EVIDENCE_ENCRYPTION=off` is written out. Unset or damaged settings refuse uploads.
 - Fixed: a request that is never answered ends after two minutes, and the message says that a change may have been saved.

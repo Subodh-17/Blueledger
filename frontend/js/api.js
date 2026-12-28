@@ -42,8 +42,10 @@ async function request(method, path, body, extra) {
   const waits = method === "GET" || path === "/auth/login" ? WAKE_WAITS : [];
   try {
     for (let i = 0; ; i++) {
-      res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ANSWER_LIMIT) });
-      if (!isWaking(res) || i >= waits.length) break;
+      res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ANSWER_LIMIT) })
+        // From another address the browser hides the host's 502 and fetch rejects, which looks the same as a lost connection.
+        .catch((e) => { if (e.name !== "TypeError" || i >= waits.length || navigator.onLine === false) throw e; });
+      if (res && (!isWaking(res) || i >= waits.length)) break;
       await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
