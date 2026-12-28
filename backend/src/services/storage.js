@@ -9,6 +9,7 @@ const cfg = require("../config");
 const { sha256Hex } = require("../utils/hash");
 const crypto = require("./crypto");
 
+fs.mkdirSync(cfg.uploadDir, { recursive: true });
 
 const MIME_BY_EXT = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".tif": "image/tiff", ".tiff": "image/tiff", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".geojson": "application/geo+json" };
 const UPLOAD_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".pdf"];
@@ -43,7 +44,6 @@ function store(buffer, info) {
   const bytes = enc ? body.stored : buffer;
   // Each encryption uses a new key, so two encrypted copies of one file must not share a name: the second could never be opened.
   const file = enc ? `${info.sha256}.${sha256Hex(bytes).slice(0, 16)}.enc` : `${info.sha256}${info.ext}`;
-  fs.mkdirSync(cfg.uploadDir, { recursive: true });
   const full = path.join(cfg.uploadDir, file);
   if (!fs.existsSync(full)) {
     const tmp = path.join(cfg.uploadDir, `.${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`);
