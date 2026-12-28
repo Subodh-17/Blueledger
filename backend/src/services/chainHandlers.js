@@ -278,6 +278,20 @@ ops.register("ROLE_CHANGE", {
   },
 });
 
+// ── administrator hand-over: the proposed account still has to accept from its own wallet ──
+ops.register("ADMIN_PROPOSE", {
+  async probe({ account }) {
+    if ((await chain.pendingAdmin()).toLowerCase() !== account.toLowerCase()) return null;
+    const ev = (await chain.findEvents("AdminProposed", null, account)).at(-1);
+    return { status: "FOUND", txHash: ev?.transactionHash };
+  },
+  submit: ({ account }) => chain.proposeAdmin(account),
+  async finalize(c, p, tx, op) {
+    await audit.record(c, { actor: await C.loadActor(c, op.actor_id), action: "ADMIN_HANDOVER_PROPOSED", entityType: "chain_role", entityId: p.account, txHash: tx.txHash || null, details: { account: p.account } });
+    return {};
+  },
+});
+
 // ── credit freezing & unfreezing on-chain ──
 ops.register("CREDIT_FREEZE", {
   async submit({ creditId, frozen, caseHash, adminId }) {
