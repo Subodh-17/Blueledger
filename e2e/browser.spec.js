@@ -40,7 +40,6 @@ const go = async (page, hash) => {
   await page.waitForSelector("#main h1:not([data-stale])", { timeout: 20000 }); await page.waitForLoadState("networkidle");
 };
 const text = (page, sel = "#main") => page.locator(sel).first().innerText();
-const toastText = (page) => page.locator("[role=status], .toast").allInnerTexts().then((t) => t.join(" | "));
 
 (async () => {
   const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL }); // E2E_CHANNEL=msedge uses the installed Edge
