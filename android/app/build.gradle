@@ -5,6 +5,38 @@ plugins {
     id 'com.google.devtools.ksp'
 }
 
+// Build-phase copy of ServerConfig.validateBaseUrl (app/src/main/java/org/bluecarbon/mrv/data/api/ServerConfig.kt).
+// Duplicated intentionally because Gradle evaluates this in Groovy before Kotlin source compilation;
+// keep rules in exact parity with ServerConfig.kt and ServerConfigUnitTest.kt.
+def isDevOrLoopbackHost = { String rawHost ->
+    def host = rawHost == null ? "" : rawHost.trim()
+        .replaceFirst(/^\[/, "")
+        .replaceFirst(/\]$/, "")
+        .replaceFirst(/\.+$/, "")
+        .toLowerCase(Locale.US)
+    def devHosts = ["localhost", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "0.0.0.0", "10.0.2.2", "10.0.3.2"]
+    if (devHosts.contains(host) || host.endsWith(".local") || host.endsWith(".localhost")) {
+        return true
+    }
+    def octets = host.split(/\./, -1)
+    if (octets.length == 4) {
+        try {
+            def nums = octets.collect {
+                if (!(it ==~ /^[0-9]+$/)) throw new NumberFormatException()
+                def n = Integer.parseInt(it)
+                if (n < 0 || n > 255) throw new NumberFormatException()
+                n
+            }
+            if (nums[0] == 10 || nums[0] == 127) return true
+            if (nums[0] == 192 && nums[1] == 168) return true
+            if (nums[0] == 172 && nums[1] >= 16 && nums[1] <= 31) return true
+        } catch (NumberFormatException ignored) {
+            // Non-IPv4 hostname; fall through.
+        }
+    }
+    return false
+}
+
 def validateEndpointUrl = { String rawUrl, boolean isDebug ->
     def trimmed = rawUrl == null ? "" : rawUrl.trim()
     if (trimmed.isEmpty()) {
@@ -20,6 +52,9 @@ def validateEndpointUrl = { String rawUrl, boolean isDebug ->
     } catch (Exception e) {
         throw new GradleException("Invalid server BASE_URL '${trimmed}': ${e.message}", e)
     }
+    if (uri.rawUserInfo != null) {
+        throw new GradleException("Server BASE_URL must not embed credentials: '${trimmed}'")
+    }
     def scheme = uri.scheme?.toLowerCase(Locale.US)
     def host = uri.host?.toLowerCase(Locale.US)
     if (!host) {
@@ -33,9 +68,7 @@ def validateEndpointUrl = { String rawUrl, boolean isDebug ->
         if (scheme != "https") {
             throw new GradleException("Release builds require HTTPS BASE_URL (got '${trimmed}').")
         }
-        def devHosts = ["localhost", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "0.0.0.0", "10.0.2.2", "10.0.3.2"]
-        if (devHosts.contains(host) || host.endsWith(".local") || host.endsWith(".localhost") ||
-            host.startsWith("10.") || host.startsWith("192.168.") || (host ==~ /^172\.(1[6-9]|2[0-9]|3[0-1])\..*/)) {
+        if (isDevOrLoopbackHost(host)) {
             throw new GradleException("Release BASE_URL must not point to localhost, emulator, or private dev host: '${host}'")
         }
     }
