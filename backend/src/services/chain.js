@@ -135,11 +135,16 @@ class ChainService {
         const contract = this.readContract.connect(signer);
         // Estimate first, so every failure before the actual send is known not to have broadcast anything (notSent).
         try { await contract[method].estimateGas(...args); } catch (e) { throw Object.assign(classify(e), { notSent: true }); }
-        const tx = await contract[method](...args);
+        let tx;
+        try {
+          tx = await contract[method](...args);
+        } catch (e) {
+          signer.reset?.(); // NonceManager counts a failed send too; only reset when send itself failed
+          throw e;
+        }
         const from = await signer.getAddress();
         return this.handleFor(tx, from);
       } catch (e) {
-        signer.reset?.(); // NonceManager counts a failed send too; without this every later transaction would wait for one that never existed
         throw classify(e);
       }
     });

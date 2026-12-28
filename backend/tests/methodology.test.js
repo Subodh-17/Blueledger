@@ -126,6 +126,7 @@ test("credits need a measured salinity above 18 ppt, because methane is not dedu
   const { issuability } = require("../src/services/methodology");
   const codes = async (salinityPpt, eco = "MANGROVE") => (await issuability({ methodology_version: IPCC, inputs: { salinityPpt }, eligible_credits: 5 }, { ...P, ecosystem_type: eco })).blockers.map((b) => b.code);
   assert.ok((await codes(null)).includes("SALINITY_UNSET"));
+  assert.ok((await codes("")).includes("SALINITY_UNSET"));
   for (const s of [5, 18]) assert.ok((await codes(s)).includes("METHANE_NOT_ACCOUNTED"), String(s));
   for (const c of [await codes(18.5), await codes(null, "SEAGRASS")]) assert.ok(!c.some((x) => /SALINITY|METHANE/.test(x)));
 });
