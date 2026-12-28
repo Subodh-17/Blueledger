@@ -61,6 +61,75 @@ class ServerConfigUnitTest {
         assertThrows(IllegalArgumentException::class.java) {
             ServerConfig.validateBaseUrl("https://10.0.2.2:4000/", isDebug = false)
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://10.0.3.2:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://0.0.0.0:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://127.0.0.2:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://[::1]:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://[0:0:0:0:0:0:0:1]:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://localhost.:4000/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://dev.local/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://api.localhost/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://172.16.0.1/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://172.31.255.254/", isDebug = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ServerConfig.validateBaseUrl("https://10.255.255.255/", isDebug = false)
+        }
+    }
+
+    @Test
+    fun credentialsAndMalformedHosts_rejectedInDebugAndRelease() {
+        val rejected = listOf(
+            null,
+            "https://user:pass@api.blueledger.org/",
+            "http://user@10.0.2.2:3001/",
+            "https://@api.blueledger.org/",
+            "https:///path-only",
+            "https://bad host.example.com/",
+            "wss://api.blueledger.org/",
+            "javascript:alert(1)"
+        )
+        for (url in rejected) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ServerConfig.validateBaseUrl(url, isDebug = true)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                ServerConfig.validateBaseUrl(url, isDebug = false)
+            }
+        }
+    }
+
+    @Test
+    fun boundaryPublicAddresses_acceptedInRelease() {
+        // Adjacent to RFC1918 172.16.0.0/12 and non-numeric hostnames starting with 172.16.
+        assertThat(ServerConfig.validateBaseUrl("https://172.15.0.1", isDebug = false))
+            .isEqualTo("https://172.15.0.1/")
+        assertThat(ServerConfig.validateBaseUrl("https://172.32.0.1/", isDebug = false))
+            .isEqualTo("https://172.32.0.1/")
+        assertThat(ServerConfig.validateBaseUrl("https://172.16.api.blueledger.org/", isDebug = false))
+            .isEqualTo("https://172.16.api.blueledger.org/")
+        // Uppercase scheme/host and whitespace trimming match build.gradle behavior.
+        assertThat(ServerConfig.validateBaseUrl("  HTTPS://API.BlueLedger.org  ", isDebug = false))
+            .isEqualTo("HTTPS://API.BlueLedger.org/")
     }
 
     @Test

@@ -3,6 +3,11 @@ package org.bluecarbon.mrv.data.api
 import java.net.URI
 import java.util.Locale
 
+/**
+ * Runtime endpoint validation mirrored from `android/app/build.gradle` (`validateEndpointUrl`).
+ * Kept in both places because Gradle executes in Groovy during configuration, before Kotlin sources compile;
+ * parity across edge cases is verified in `ServerConfigUnitTest`.
+ */
 object ServerConfig {
     const val DOCUMENTED_RELEASE_BASE_URL = "https://blueledger-backend-ihtb.onrender.com/"
     const val DEFAULT_DEBUG_BASE_URL = "http://10.0.2.2:3001/"
@@ -18,6 +23,10 @@ object ServerConfig {
             URI(trimmed)
         } catch (e: Exception) {
             throw IllegalArgumentException("Invalid server BASE_URL: $trimmed", e)
+        }
+
+        require(uri.rawUserInfo == null) {
+            "Server BASE_URL must not embed credentials: $trimmed"
         }
 
         val scheme = uri.scheme?.lowercase(Locale.US)
@@ -43,7 +52,7 @@ object ServerConfig {
     }
 
     internal fun isDevOrLoopbackHost(rawHost: String): Boolean {
-        val host = rawHost.trim().trimStart('[').trimEnd(']').lowercase(Locale.US)
+        val host = rawHost.trim().trimStart('[').trimEnd(']').trimEnd('.').lowercase(Locale.US)
         if (host == "localhost" ||
             host == "127.0.0.1" ||
             host == "::1" ||
@@ -58,13 +67,17 @@ object ServerConfig {
         }
         val octets = host.split(".")
         if (octets.size == 4) {
-            val a = octets[0].toIntOrNull()
-            val b = octets[1].toIntOrNull()
-            if (a != null && b != null) {
-                if (a == 10 || a == 127) return true
-                if (a == 192 && b == 168) return true
-                if (a == 172 && b in 16..31) return true
+            val nums = octets.map { s ->
+                if (s.isEmpty() || !s.all { it in '0'..'9' }) return false
+                val n = s.toIntOrNull() ?: return false
+                if (n !in 0..255) return false
+                n
             }
+            val a = nums[0]
+            val b = nums[1]
+            if (a == 10 || a == 127) return true
+            if (a == 192 && b == 168) return true
+            if (a == 172 && b in 16..31) return true
         }
         return false
     }
