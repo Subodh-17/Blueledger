@@ -178,17 +178,23 @@ test("a revert by the contract is permanent: operation FAILED, funds released, r
 
 test("a send that fails does not stall the service key's later transactions", async () => {
   const wallet = ethers.HDNodeWallet.fromPhrase("test test test test test test test test test test test junk").connect(chain.provider); // Hardhat's public development key 0
-  const saved = chain.roles.admin, send = wallet.sendTransaction.bind(wallet);
-  chain.roles.admin = new ethers.NonceManager(wallet);
+  const saved = chain.roles.admin, send = chain.provider.broadcastTransaction;
+  chain.roles.admin = wallet;
   let n = 0, failed = 0, settled = 0;
   // A plain network error, a node outage and a refused number: none may leave a gap.
   const errors = [new Error("socket hang up"), Object.assign(new Error("server response 503"), { code: "SERVER_ERROR" }), Object.assign(new Error("nonce has already been used"), { code: "NONCE_EXPIRED" })];
-  wallet.sendTransaction = (tx) => (++n % 4 === 0 ? Promise.reject(errors[failed % 3]) : send(tx));
+  // Both tries of every fourth submission fail: the first one and the repeat of the same signed transaction.
+  let bad = null;
+  chain.provider.broadcastTransaction = (raw) => {
+    if (raw === bad) return Promise.reject(errors[failed % 3]);
+    if (++n % 4 !== 0) return send.call(chain.provider, raw);
+    bad = raw; return Promise.reject(errors[failed % 3]);
+  };
   try {
     for (let i = 0; i < 20; i++) {
-      try { await (await chain.proposeAdmin(env.accounts[7])).wait(); settled++; } catch (e) { assert.match(e.message, /socket hang up|503|nonce has already been used/); failed++; }
+      try { await (await chain.proposeAdmin(env.accounts[i])).wait(); settled++; } catch (e) { assert.equal(e.unknown, true, e.message); failed++; }
     }
-  } finally { chain.roles.admin = saved; }
+  } finally { chain.roles.admin = saved; delete chain.provider.broadcastTransaction; }
   assert.deepEqual([settled, failed], [15, 5]);
 });
 

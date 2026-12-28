@@ -6,6 +6,7 @@ const chain = require("./chain");
 const ops = require("./chainOps");
 const storage = require("./storage");
 const scanner = require("./scanner");
+const evidenceCrypto = require("./crypto");
 const ipfsSvc = require("./ipfs");
 const page = require("../utils/page");
 const C = require("./common");
@@ -90,7 +91,7 @@ async function systemStatus() {
   const chainStatus = await chain.status();
   return {
     version: "2.1.0", environment: cfg.isProd ? "production" : process.env.NODE_ENV || "development", database, blockchain: chainStatus,
-    operations: database.connected ? await ops.counts() : null, backlog: database.connected ? await ops.backlog() : null, evidenceStorage: { ...storage.storageHealth(), ipfs: await storage.ipfsHealth(), ipfsBacklog: database.connected ? await ipfsSvc.backlog() : null, malwareScanner: await scanner.health(), encryption: { enabled: require("./crypto").enabled() } },
+    operations: database.connected ? await ops.counts() : null, backlog: database.connected ? await ops.backlog() : null, evidenceStorage: { ...storage.storageHealth(), ipfs: await storage.ipfsHealth(), ipfsBacklog: database.connected ? await ipfsSvc.backlog() : null, malwareScanner: await scanner.health(), encryption: { enabled: evidenceCrypto.enabled(), problem: evidenceCrypto.problem() } },
     configuration: { chainMode: cfg.chain.mode, ipfsProvider: cfg.ipfs.provider, maxUploadMb: cfg.maxUploadBytes / 1048576, rateLimitPerMinute: cfg.rateLimit.max, mapTilesConfigured: !!cfg.map.tileUrl, confirmationTimeoutMs: cfg.txConfirmTimeoutMs, reconcileIntervalMs: cfg.reconcileIntervalMs },
   };
 }

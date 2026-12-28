@@ -442,7 +442,7 @@ async function drive(op, h) {
     await release(op.id, op.attempts, e.message).catch(() => {});
     await logEvent(op.id, e instanceof ChainError ? "NETWORK_ERROR" : "REGISTRY_ERROR", { message: e.message });
     if (e instanceof ChainError) {
-      throw new HttpError(503, e.timeout ? "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." : `Blockchain network unavailable: ${e.message}. The operation is stored and will be retried automatically.`,
+      throw new HttpError(503, e.unknown ? "It is not known yet whether the blockchain network received the transaction. It will be checked and completed automatically; do not repeat the action." : e.timeout ? "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." : `Blockchain network unavailable: ${e.message}. The operation is stored and will be retried automatically.`,
         { operationId: Number(op.id), txHash: op.tx_hash || undefined });
     }
     console.error("[chainOps] registry update failed for operation", op.id, e.message);
