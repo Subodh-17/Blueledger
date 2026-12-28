@@ -14,7 +14,7 @@ class ServerConfigUnitTest {
         assertThat(ServerConfig.validateBaseUrl("http://127.0.0.1:4000/", isDebug = true))
             .isEqualTo("http://127.0.0.1:4000/")
         assertThat(ServerConfig.validateBaseUrl(ServerConfig.DEFAULT_DEBUG_BASE_URL, isDebug = true))
-            .isEqualTo("http://10.0.2.2:4000/")
+            .isEqualTo("http://10.0.2.2:3001/")
     }
 
     @Test

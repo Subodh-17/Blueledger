@@ -12,7 +12,7 @@ services:
     region: oregon
     buildCommand: npm --prefix backend ci
     startCommand: npm --prefix backend start
-    healthCheckPath: /health
+    healthCheckPath: /health/live
     autoDeploy: false
     envVars:
       - key: NODE_VERSION
@@ -24,7 +24,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://blueledger-sigma.vercel.app
+        value: https://blueledger-nine.vercel.app
       - key: CHAIN_MODE
         value: keys
       - key: EXPECTED_CHAIN_ID

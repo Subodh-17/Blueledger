@@ -19,6 +19,20 @@ const DECISION = { VERIFIED: 0, REJECTED: 1, NEEDS_REVISION: 2 };
 const REC_STATUS = ["NONE", "ANCHORED", "VERIFIED", "REJECTED", "NEEDS_REVISION", "CREDITED"];
 const REQUIRED_FUNCTIONS = ["admin", "registerProject", "anchorRecord", "reanchorRecord", "recordVerification", "issueCredits", "transfer", "retire", "getRecord", "getProject", "batchBalanceOf", "setVerifier", "setRegistrar", "isVerifier", "isRegistrar", "usedRef", "proposeAdmin", "acceptAdmin", "isBatchFrozen", "setBatchFrozen", "cancelCredits", "batchCancelled", "totalCancelled"];
 
+const NON_BROADCAST_CODES = new Set([
+  "NONCE_EXPIRED",
+  "INSUFFICIENT_FUNDS",
+  "REPLACEMENT_UNDERPRICED",
+  "CALL_EXCEPTION",
+  "INVALID_ARGUMENT",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+]);
+function isDefiniteNonBroadcastError(e) {
+  return NON_BROADCAST_CODES.has(e?.code) || NON_BROADCAST_CODES.has(e?.cause?.code);
+}
+
 /** Permanent = the contract/signer rejected the call (retrying the same call will not help). Transient = network/RPC problem. */
 class ChainError extends Error {
   constructor(message, { permanent = false, timeout = false } = {}) { super(message); this.permanent = permanent; this.timeout = timeout; }
@@ -139,7 +153,7 @@ class ChainService {
         try {
           tx = await contract[method](...args);
         } catch (e) {
-          signer.reset?.(); // NonceManager counts a failed send too; only reset when send itself failed
+          if (isDefiniteNonBroadcastError(e)) signer.reset?.(); // only reset when RPC definitely did not accept the tx
           throw e;
         }
         const from = await signer.getAddress();
