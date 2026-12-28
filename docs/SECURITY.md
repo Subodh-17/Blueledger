@@ -17,7 +17,7 @@ No external security audit has been performed. This document lists what is imple
 
 ## Known gaps
 * Rate limiting and login throttling are in memory and per process.
-* Virus scanning needs a ClamAV service (`MALWARE_SCAN`), and encryption at rest is off unless `EVIDENCE_ENCRYPTION` is set. Without them, files are stored unscanned or unencrypted. Automated tests use a ClamAV emulator when ClamAV is not installed.
+* Virus scanning needs a ClamAV service (`MALWARE_SCAN`), and encryption at rest needs `EVIDENCE_ENCRYPTION=required` and `EVIDENCE_KEK_CURRENT`. In production, encryption is off only when `EVIDENCE_ENCRYPTION=off` is written out; unset or damaged settings refuse uploads (HTTP 503) and show under Administration → System health. With scanning or encryption off, files are stored unscanned or unencrypted. Automated tests use a ClamAV emulator when ClamAV is not installed.
 * The API signs for the registry, the verifiers and, on a local node, the holders whose keys that node has. Other holders sign transfers and retirements in their own wallet; the API checks sender, contract and call data against the request before it records them (for a movement that no browser reported, the reconciler checks batch, amount, parties and reason of the ledger event), and stores each request before the holder signs it, so that a retry cannot move the credits twice; the audit hash chain is not anchored on-chain.
 * No multi-factor authentication. A password reset or deactivation revokes all of a user's sessions; there is no per-session revocation. Reset links need an SMTP server.
 * Only automated tests and static review were performed; no penetration test.
