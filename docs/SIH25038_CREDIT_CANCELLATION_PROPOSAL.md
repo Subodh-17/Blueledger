@@ -1,6 +1,6 @@
 # Proposal: cancellation of issued credits and privacy-preserving retirement
 
-**Status: proposal only.** It is implemented as a separate contract with its own tests. It is **not deployed anywhere, not used by the backend, and not a replacement** for `blockchain/contracts/BlueCarbonRegistry.sol`, whose SHA-256 (`629fd89b…`) is unchanged. Adopting it needs your decision, a redeployment and a balance migration.
+**Status: superseded (historical proposal).** Credit cancellation (`cancelCredits`), batch freezing (`isBatchFrozen` / `setBatchFrozen`), and cancellation accounting (`batchCancelled` / `totalCancelled`) have since been merged into `blockchain/contracts/BlueCarbonRegistry.sol`. This document and `contracts/proposals/BlueCarbonRegistryCancellation.sol` are retained for historical traceability only; they are not used by the backend.
 
 ## The limitation today
 The deployed registry is a custom contract (not ERC-20 or ERC-1155): credits are balances per verified record, with `issueCredits`, `transfer` and `retire`, each protected by a single-use reference. It has **no way to cancel, freeze or reverse** issued units. Consequently:

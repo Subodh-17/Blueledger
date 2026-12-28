@@ -9,7 +9,6 @@ const cfg = require("../config");
 const { sha256Hex } = require("../utils/hash");
 const crypto = require("./crypto");
 
-fs.mkdirSync(cfg.uploadDir, { recursive: true });
 
 const MIME_BY_EXT = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".tif": "image/tiff", ".tiff": "image/tiff", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".geojson": "application/geo+json" };
 const UPLOAD_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".pdf"];
@@ -44,8 +43,18 @@ function store(buffer, info) {
   const bytes = enc ? body.stored : buffer;
   // Each encryption uses a new key, so two encrypted copies of one file must not share a name: the second could never be opened.
   const file = enc ? `${info.sha256}.${sha256Hex(bytes).slice(0, 16)}.enc` : `${info.sha256}${info.ext}`;
+  fs.mkdirSync(cfg.uploadDir, { recursive: true });
   const full = path.join(cfg.uploadDir, file);
-  if (!fs.existsSync(full)) fs.writeFileSync(full, bytes, { mode: 0o640 });
+  if (!fs.existsSync(full)) {
+    const tmp = path.join(cfg.uploadDir, `.${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`);
+    try {
+      fs.writeFileSync(tmp, bytes, { mode: 0o640 });
+      fs.renameSync(tmp, full);
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch {}
+      throw e;
+    }
+  }
   return { file, storedSha256: sha256Hex(bytes), storedSize: bytes.length, encrypted: enc, keyId: body?.keyId || null, wrappedKey: body?.wrappedKey || null, bytes };
 }
 
@@ -100,28 +109,6 @@ async function inspect(buffer, mime) {
   return meta;
 }
 
-async function pin(buffer, filename) {
-  const { provider, apiUrl, pinataJwt } = cfg.ipfs;
-  if (provider === "none") return { cid: null, status: "HASHED", ipfsStatus: "NOT_CONFIGURED" };
-  try {
-    const form = new FormData();
-    form.append("file", new Blob([buffer]), filename);
-    let res;
-    if (provider === "kubo") {
-      res = await fetch(`${apiUrl.replace(/\/$/, "")}/api/v0/add?pin=true`, { method: "POST", body: form, signal: AbortSignal.timeout(15000) });
-      if (!res.ok) throw new Error(`kubo ${res.status}`);
-      return { cid: (await res.json()).Hash, status: "PINNED", ipfsStatus: "PINNED" };
-    }
-    if (provider === "pinata") {
-      if (!pinataJwt) throw new Error("PINATA_JWT not set");
-      res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", { method: "POST", body: form, headers: { Authorization: `Bearer ${pinataJwt}` }, signal: AbortSignal.timeout(30000) });
-      if (!res.ok) throw new Error(`pinata ${res.status}`);
-      return { cid: (await res.json()).IpfsHash, status: "PINNED", ipfsStatus: "PINNED" };
-    }
-  } catch (e) { console.warn("[storage] IPFS pin failed, keeping local copy only:", e.message); }
-  return { cid: null, status: "HASHED", ipfsStatus: "UNAVAILABLE" };
-}
-
 /** Reachability probe for the configured IPFS provider (used by the system status page). */
 async function ipfsHealth() {
   const { provider, apiUrl } = cfg.ipfs;
@@ -135,4 +122,4 @@ function storageHealth() {
   try { fs.accessSync(cfg.uploadDir, fs.constants.W_OK); return { writable: true }; } catch (e) { return { writable: false, error: e.message }; }
 }
 
-module.exports = { validate, store, readStored, save, inspect, pin, pathFor, exists, remove, ipfsHealth, storageHealth, UPLOAD_EXTS, signatureOk };
+module.exports = { validate, store, readStored, save, inspect, pathFor, exists, remove, ipfsHealth, storageHealth, UPLOAD_EXTS, signatureOk };

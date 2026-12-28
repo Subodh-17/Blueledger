@@ -5,7 +5,7 @@ import java.util.Locale
 
 object ServerConfig {
     const val DOCUMENTED_RELEASE_BASE_URL = "https://blueledger-backend-ihtb.onrender.com/"
-    const val DEFAULT_DEBUG_BASE_URL = "http://10.0.2.2:4000/"
+    const val DEFAULT_DEBUG_BASE_URL = "http://10.0.2.2:3001/"
 
     fun validateBaseUrl(rawUrl: String?, isDebug: Boolean): String {
         val trimmed = rawUrl?.trim().orEmpty()
