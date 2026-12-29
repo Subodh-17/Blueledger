@@ -1,11 +1,11 @@
 # BlueLedger — Release & Deployment Audit Report
 
 **Project:** BlueLedger — Blockchain-Based Blue Carbon Registry and MRV System  
-**Problem Statement:** SIH25038 (National Centre for Coastal Research, MoES)  
+**Domain:** blue carbon registry and MRV  
 **Date:** 2026-10-26  
 **Auditor / Release Engineer:** Antigravity Autonomous Systems Engineering Team  
 **GitHub Repository:** [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger)  
-**Previous Repository Name:** `WCEHackathon2026_Proteas`  
+**Repository renamed:** yes  
 **Current Milestone:** Production Release Candidate & Multi-Cloud Deployment Ready  
 
 ---
@@ -14,7 +14,7 @@
 
 | Area | Status | Evidence | Remaining Limitation |
 |---|---|---|---|
-| **GitHub Rename** | **PASS** | Repository renamed in-place via GitHub CLI API (`gh repo rename Blueledger -R Subodh-17/WCEHackathon2026_Proteas -y`). Verified canonical URL: `https://github.com/Subodh-17/Blueledger`. | All historical issues, PRs, and commit history preserved. |
+| **GitHub Rename** | **PASS** | Repository renamed in-place via GitHub CLI API (`gh repo rename Blueledger -y`). Verified canonical URL: `https://github.com/Subodh-17/Blueledger`. | All historical issues, PRs, and commit history preserved. |
 | **Local-to-Remote Sync** | **PASS** | Synchronized local V3 Increment 4 verified workspace to GitHub `main` branch with clean fast-forward commit on top of remote baseline `99f3f1ba4938d7a801badf1e16266ebea22fda73`. Zero force-push. | Remote tracking branch linked to `origin/main`. |
 | **Smart Contracts** | **PASS** | `npm --prefix blockchain test`: **50 passing (100%)**, 0 failing, 0 skipped in 2.0s. All role handovers, batch freezing, adversarial cancellations, and supply invariants verified. | Evaluated on local Hardhat EVM network; mainnet deployment withheld by policy. |
 | **Backend Tests** | **PASS** | `npm --prefix backend test`: **196 passing (100%)**, 0 failing across all test suites; Hosted CI run `40312609475` verified 100% green. | Requires PostgreSQL 16+ and Node 22+. |

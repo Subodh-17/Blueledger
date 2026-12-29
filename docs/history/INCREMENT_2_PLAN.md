@@ -1,4 +1,4 @@
-# SIH25038 increment 2 — plan
+# Increment 2 — plan
 
 Audit result (from the code, not the documents): increment 1 delivered the reporting **API** (no screen), the V3 assessment page fix, and test/doc updates. Still missing or partial: a reporting page; any GeoJSON ingestion; project-boundary containment (records are only checked to be within 25 km of the project's centre point; `projects.geometry` is validated as a Polygon shape only); structured species; dispute handling; contract-level cancellation; a single automated journey covering onboarding to reports; real-browser tests. The workspace is not a Git repository, so there is no Git status or diff to read; `V3-PROGRESS.md` is at the repository root.
 
@@ -12,4 +12,4 @@ Order of work (each step ends with tests before the next starts):
 Constraints observed: no public deployment, no key changes, destructive tests only against disposable databases, no commit / push, no ZIP unless requested, `.env*` untouched.
 
 ## Outcome against this plan (added at the end of the increment)
-All five steps were carried out; see `SIH25038_INCREMENT_2_REPORT.md` and `SIH25038_INCREMENT_2_TEST_REPORT.md`. Deviations: (a) a real-browser suite was possible after all (Chromium and Playwright were present) and was added in `e2e/`; (b) running the journey found a defect in recovery (recovered operations lost their transaction hash) and one in the front-end router (stale pages overwriting the current page), both fixed with regression tests; (c) the cancellation contract change stayed a proposal, as planned.
+All five steps were carried out; see `INCREMENT_2_REPORT.md` and `INCREMENT_2_TEST_REPORT.md`. Deviations: (a) a real-browser suite was possible after all (Chromium and Playwright were present) and was added in `e2e/`; (b) running the journey found a defect in recovery (recovered operations lost their transaction hash) and one in the front-end router (stale pages overwriting the current page), both fixed with regression tests; (c) the cancellation contract change stayed a proposal, as planned.

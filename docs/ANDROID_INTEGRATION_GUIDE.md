@@ -1,8 +1,8 @@
-# SIH25038 — Android Field-App Integration & Mobile Sync Specification
+# Android Field-App Integration & Mobile Sync Specification
 ## Native Android Client Architecture, Offline-First Synchronization, Evidence Provenance, and API Contracts
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Baseline:** Increment 3  
 **Status:** Design written before the app was built. The app now exists in [`android/`](../android/); section 8 describes it. Where the two differ, the code is right.  
 
@@ -10,7 +10,7 @@
 
 ### 1. Purpose
 
-The SIH25038 Blue Carbon Registry and MRV platform requires reliable, high-integrity data collection from remote coastal wetland restoration sites (mangroves, tidal salt marshes, seagrass meadows). In field environments, cellular connectivity is frequently unavailable or degraded, demanding an **offline-first native mobile application architecture**.
+The Blue Carbon Registry and MRV platform requires reliable, high-integrity data collection from remote coastal wetland restoration sites (mangroves, tidal salt marshes, seagrass meadows). In field environments, cellular connectivity is frequently unavailable or degraded, demanding an **offline-first native mobile application architecture**.
 
 This guide holds the architecture, the Room database schema, the REST API contract, the rules against duplicate uploads, how photos are tied to a place and time, and a `curl` script that plays the app's part against a local server.
 
@@ -261,7 +261,7 @@ The following bash/curl test harness verifies the offline store-and-forward sync
 
 ```bash
 #!/usr/bin/env bash
-# SIH25038 Android Field-App Sync Test Harness
+# Android Field-App Sync Test Harness
 set -euo pipefail
 
 API_BASE="http://localhost:4000/api"
