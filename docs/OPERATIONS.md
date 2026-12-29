@@ -24,6 +24,19 @@ Back up PostgreSQL and `UPLOAD_DIR` together (evidence hashes in the database mu
 ## Rotating secrets
 Change `JWT_SECRET` to sign everyone out. Rotate signing keys by granting the new account its role (`ROLE_CHANGE` through Administration or the contract owner), updating the environment and restarting.
 
+## Evidence encryption
+Only the operator turns this on; the application never makes or stores a key. **Whoever loses the key loses the evidence files encrypted with it.**
+1. `npm run evidence:keys -- new-key 2027-01` prints a key. Store it in a password manager first, separately from the database backup.
+2. Set `EVIDENCE_ENCRYPTION=required` and `EVIDENCE_KEK_CURRENT=<that value>` on the server and restart. If either is missing or damaged, uploads are refused (503) and nothing is stored.
+3. Check Administration → System health, or `npm run evidence:keys -- status`. Files uploaded earlier stay unencrypted and readable; there is no command that encrypts them afterwards.
+4. To change the key: put the old value in `EVIDENCE_KEK_PREVIOUS`, the new one in `EVIDENCE_KEK_CURRENT`, restart, and run `npm run evidence:keys -- rotate`. Remove the old key only after it reports `failed 0`.
+
+Setting `EVIDENCE_ENCRYPTION=off` later stores new files unencrypted; encrypted ones stay readable as long as their key is set.
+
+## Blockchain settings
+`GET /api/chain/status` says whether the chain can be read (`canRead`) and written (`canWrite`), and which check failed: `SETTINGS`, `DEPLOYMENT_FILE`, `ABI`, `RPC`, `CHAIN_ID`, `CONTRACT_CODE` or `SIGNING_KEYS`. A number that cannot be read (for example `CHAIN_CONFIRMATIONS=six`) keeps the chain switched off.
+When the outcome of a transaction is unknown, the account sends nothing new until that transaction is found or `TX_DROP_GRACE_MS` has passed. Changing on-chain roles or proposing an administrator needs an `Idempotency-Key` header, like credit movements.
+
 ## Upgrading
 Apply new migrations with `npm run db:migrate`; with `AUTO_MIGRATE=1` the server applies them itself and stops if one fails; migrations are tracked by file name in `schema_migrations` and run once.
 

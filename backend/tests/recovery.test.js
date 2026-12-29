@@ -183,19 +183,21 @@ test("a send that fails does not stall the service key's later transactions", as
   let n = 0, failed = 0, settled = 0;
   // A plain network error, a node outage and a refused number: none may leave a gap.
   const errors = [new Error("socket hang up"), Object.assign(new Error("server response 503"), { code: "SERVER_ERROR" }), Object.assign(new Error("nonce has already been used"), { code: "NONCE_EXPIRED" })];
-  // Both tries of every fourth submission fail: the first one and the repeat of the same signed transaction.
-  let bad = null;
+  // Both tries of every fourth submission fail: the first one and the repeat of the same signed transaction. The next submission
+  // delivers it first, so it is neither lost nor replaced by another transaction with its number.
+  const tries = new Map(), before = await chain.nonceOf(wallet.address);
   chain.provider.broadcastTransaction = (raw) => {
-    if (raw === bad) return Promise.reject(errors[failed % 3]);
-    if (++n % 4 !== 0) return send.call(chain.provider, raw);
-    bad = raw; return Promise.reject(errors[failed % 3]);
+    if (!tries.has(raw)) tries.set(raw, ++n % 4 === 0 ? 2 : 0);
+    if (tries.get(raw) === 0) return send.call(chain.provider, raw);
+    tries.set(raw, tries.get(raw) - 1); return Promise.reject(errors[failed % 3]);
   };
   try {
     for (let i = 0; i < 20; i++) {
       try { await (await chain.proposeAdmin(env.accounts[i])).wait(); settled++; } catch (e) { assert.equal(e.unknown, true, e.message); failed++; }
     }
   } finally { chain.roles.admin = saved; delete chain.provider.broadcastTransaction; }
-  assert.deepEqual([settled, failed], [15, 5]);
+  assert.deepEqual([settled, failed, tries.size], [15, 5, 20], "20 different transactions, none signed twice");
+  assert.equal(await chain.nonceOf(wallet.address) - before, 19, "all mined but the last, which no later one has delivered yet");
 });
 
 test("credits issued on the contract without the registry are reported", async () => {

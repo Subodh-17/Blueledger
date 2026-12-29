@@ -58,7 +58,7 @@ async function system(ctx) {
   const { ipfs, encryption: enc } = s.evidenceStorage; // an API older than this page does not send encryption
   return html`<div class="grid g2"><section class="card"><h2>Service health</h2><dl class="kv">
       ${row("Registry database", s.database.connected, s.database.connected ? "Connected" : "Not connected", s.database.connected ? html`<span class="small muted">${s.database.latencyMs} ms · ${s.database.migrationsApplied} migrations applied</span>` : s.database.error)}
-      ${row("Blockchain network", s.blockchain.ready, s.blockchain.ready ? "Connected" : "Not connected", s.blockchain.ready ? html`<span class="small muted">chain ${s.blockchain.chainId}, block ${s.blockchain.blockNumber}</span>` : s.blockchain.error)}
+      ${row("Blockchain network", s.blockchain.ready, s.blockchain.ready ? "Connected" : s.blockchain.canRead ? "Read only" : "Not connected", s.blockchain.ready ? html`<span class="small muted">chain ${s.blockchain.chainId}, block ${s.blockchain.blockNumber}</span>` : s.blockchain.error)}
       ${row("Evidence storage (server)", s.evidenceStorage.writable, s.evidenceStorage.writable ? "Writable" : "Not writable")}
       ${enc ? row("Evidence encryption", enc.problem ? false : enc.enabled || null, enc.problem ? "Uploads refused" : enc.enabled ? "On" : "Off", html`<span class="small muted">${enc.problem || (enc.enabled ? "" : "Files are stored unencrypted.")}</span>`) : ""}
       ${row("IPFS pinning", ipfs.configured ? (ipfs.reachable === false ? false : ipfs.reachable ? true : null) : null, !ipfs.configured ? "Not configured" : ipfs.reachable === false ? "Unreachable" : ipfs.reachable ? "Reachable" : "Configured", html`<span class="small muted">${ipfs.provider}</span>`)}</dl>
