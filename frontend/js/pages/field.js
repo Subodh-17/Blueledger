@@ -1,6 +1,6 @@
 // Field data collection: validated form with units, draft saving, evidence upload with progress, and a local safety copy
 // of unsent input so nothing the user entered is silently lost.
-import { html, raw, badge, name, num, fmtDate, table, pager, empty, notice, opts, field, withQuery, ACT, UPLOAD_KINDS, MEASURES, bytes, debounce } from "../util.js";
+import { html, plural, raw, badge, name, num, fmtDate, table, pager, empty, notice, opts, field, withQuery, ACT, UPLOAD_KINDS, MEASURES, bytes, debounce } from "../util.js";
 
 const UNITS = { survival_rate_pct: "%", avg_height_cm: "cm", canopy_cover_pct: "%", seedlings_planted: "count", shoot_density_per_m2: "per m²", sediment_depth_cm: "cm", water_salinity_ppt: "ppt", dissolved_oxygen_mg_l: "mg/L" };
 const LIMITS = { survival_rate_pct: [0, 100], avg_height_cm: [0, 3000], canopy_cover_pct: [0, 100], seedlings_planted: [0, 1e8], shoot_density_per_m2: [0, 100000], sediment_depth_cm: [0, 1000], water_salinity_ppt: [0, 60], dissolved_oxygen_mg_l: [0, 30] };
@@ -60,7 +60,7 @@ async function form(ctx, id) {
   function show(f, errs) {
     f.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid")); f.querySelectorAll(".field-error").forEach((el) => (el.textContent = ""));
     for (const [k, msg] of Object.entries(errs)) { const el = f.elements[k], out = f.querySelector(`#${k}-err`); if (out) out.textContent = msg; if (el) { el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", `${k}-err`); } }
-    const first = Object.keys(errs)[0]; if (first) { f.elements[first]?.focus(); ctx.toast(`${Object.keys(errs).length} field(s) need attention.`, "warn"); }
+    const first = Object.keys(errs)[0]; if (first) { f.elements[first]?.focus(); ctx.toast(`${plural(Object.keys(errs).length, "field needs", "fields need")} attention.`, "warn"); }
   }
   const body = (f) => {
     const g = (n) => f.elements[n].value.trim(), measurements = {};
@@ -93,7 +93,7 @@ async function form(ctx, id) {
       const b = body(f);
       rec = rec ? (await ctx.api.put(`/records/${rec.id}`, b)).record : (await ctx.api.post("/records", b)).record; // keep the record so a retry updates it instead of creating a duplicate
       const failed = await uploadAll(f, rec);
-      if (failed) throw new Error(`${failed} evidence item(s) could not be uploaded. Your data is saved in the draft; fix the problem and try again.`);
+      if (failed) throw new Error(`${plural(failed, "evidence item")} could not be uploaded. Your data is saved in the draft; fix the problem and try again.`);
       if (submit) { const out = (await ctx.api.post(`/records/${rec.id}/submit`)).record; ctx.toast(out.anchored ? "Record submitted and anchored on the blockchain network" : "Record submitted. On-chain anchoring is pending and will complete automatically.", out.anchored ? "" : "warn"); }
       else ctx.toast("Draft saved");
       sessionStorage.removeItem(draftKey(id));

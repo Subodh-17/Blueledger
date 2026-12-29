@@ -1,8 +1,8 @@
-# SIH25038 — MRV Scientific Validation Document
+# MRV Scientific Validation Document
 ## Parameter Provenance, Mathematical Foundations, Accounting Boundaries and Review Protocol
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Scope:** Monitoring, Reporting, and Verification (MRV) Scientific Baseline  
 **Date:** 2026-10-26  
 **Status:** Software Implementation Validated · Scientific Methodology Review Pending (Non-Operational for Live Issuance)

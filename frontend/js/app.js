@@ -25,7 +25,7 @@ const NAV = [
   ["Governance", [["administration", "Administration", "users", ["NCCR_ADMIN"]], ["audit", "Audit log", "list", ["NCCR_ADMIN", "VERIFIER"]]]],
 ];
 const ROUTES = {
-  overview: { page: overview.page }, projects: { page: projects.page, nav: "projects" }, records: { page: records.detail, nav: "review" },
+  overview: { page: overview.page }, projects: { page: projects.page, nav: "projects" }, records: { page: (c, seg) => (seg[0] ? records.detail(c, seg) : c.go(c.can("VERIFIER", "NCCR_ADMIN") ? "#/review" : c.can("FIELD_USER") ? "#/field" : "#/projects")), nav: "review" },
   field: { page: field.page, roles: ["FIELD_USER"] }, review: { page: records.queue, roles: ["VERIFIER", "NCCR_ADMIN"] }, evidence: { page: evidence.page },
   assessments: { page: credits.assessments }, reports: { page: reports.page }, credits: { page: credits.registry }, network: { page: network.page },
   administration: { page: admin.page, roles: ["NCCR_ADMIN"] }, audit: { page: admin.audit, roles: ["NCCR_ADMIN", "VERIFIER"] }, account: { page: admin.account }, notifications: { page: governance.notifications },
@@ -50,6 +50,10 @@ export const ctx = {
 // ───────── shell ─────────
 const brandSvg = raw(`<svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="20" fill="#157f78"/><path d="M12 62c12-9 24-9 36 0s24 9 36 0v22H12z" fill="#0b2237" opacity=".55"/><path d="M48 18c10 8 14 17 8 28-3 5-8 8-8 14 0-6-5-9-8-14-6-11-2-20 8-28z" fill="#e9f7f1"/></svg>`);
 
+// Mangrove shoreline for the sign-in page (decorative): canopy above the waterline, prop roots below it.
+const tree = (x, s) => `<g transform="translate(${x} 104) scale(${s})"><path d="M0 0C-3-22 2-34 0-52M0-26c-10-8-16-10-24-20M0-32c9-8 15-9 22-18" fill="none" stroke="#25a198" stroke-width="4"/><path d="M-46-50c-8-16 8-26 18-22 4-16 26-20 34-8 14-8 30 2 28 14 14 2 14 18 2 20-20 6-62 6-82-4z" fill="#157f78"/><path d="M0-4c-10 6-20 22-24 50M0-6C-4 8-8 24-9 48M0-6c4 14 7 30 8 54M0-4c10 6 20 22 25 50M-14 8c-14 4-24 16-28 36M15 8c14 4 25 16 30 36" fill="none" stroke="#25a198" stroke-width="3" stroke-linecap="round"/></g>`;
+const shore = raw(`<svg class="shore" viewBox="0 0 800 208" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${tree(90, 1.05)}${tree(250, 0.75)}${tree(420, 1.2)}${tree(585, 0.8)}${tree(725, 1.1)}<path d="M0 122c40-6 80-6 120 0s80 6 120 0 80-6 120 0 80 6 120 0 80-6 120 0 80 6 120 0 80-6 80-6v92H0z" fill="#1c4768" opacity=".72"/><path d="M0 176c60-8 130-6 200 0s150 8 230 0 170-8 370 2v30H0z" fill="#08182a"/></svg>`);
+
 function shellHtml() {
   const u = state.user;
   return html`<div class="app"><aside class="sidebar" id="sidebar" aria-label="Primary"><a class="brand" href="#/overview">${brandSvg}<span>Blue Carbon Registry</span></a>
@@ -58,10 +62,10 @@ function shellHtml() {
     <div class="sidebar-foot">Methodology ${esc(state.config?.methodologyVersion || "")}<br>Records marked illustrative are not field-collected.</div></aside>
     <div class="scrim" id="scrim" data-action="nav-close"></div>
     <header class="topbar"><button type="button" class="ghost icon menu-btn" data-action="nav-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">${icon("menu")}</button>
-      <div class="search" role="search">${icon("search")}<label class="vh" for="gsearch">Search the registry</label><input id="gsearch" type="search" placeholder="Search projects, records, evidence, credit batches" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gresults" aria-autocomplete="list"><div class="search-results" id="gresults" role="listbox" hidden></div></div>
+      <div class="search" role="search">${icon("search")}<label class="vh" for="gsearch">Search the registry</label><input id="gsearch" type="search" placeholder="Search the registry" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gresults" aria-autocomplete="list"><div class="search-results" id="gresults" role="listbox" hidden></div></div>
       <div class="top-actions"><div class="pop"><button type="button" class="ghost icon" data-action="pop" data-pop="tasks" aria-label="Pending actions" aria-haspopup="true" aria-expanded="false">${icon("bell")}<span class="bell-dot" id="bell-count" hidden></span></button>
           <div class="pop-panel" id="pop-tasks" hidden role="region" aria-label="Pending actions"></div></div>
-        <div class="pop"><button type="button" class="ghost" data-action="pop" data-pop="account" aria-haspopup="true" aria-expanded="false">${icon("user")}<span class="who">${esc(u.name)}</span></button>
+        <div class="pop"><button type="button" class="ghost" data-action="pop" data-pop="account" aria-label="Account: ${esc(u.name)}" aria-haspopup="true" aria-expanded="false">${icon("user")}<span class="who">${esc(u.name)}</span></button>
           <div class="pop-panel" id="pop-account" hidden><p><strong>${esc(u.name)}</strong><br><span class="muted small">${esc(name("role", u.role))}${u.organization ? " · " + esc(u.organization) : ""}</span><br><span class="muted small">${esc(u.email)}</span></p>
             <ul><li><a href="#/notifications">Notifications</a></li><li><a href="#/account">Change password</a></li><li><a href="#/verify">Public verification</a></li><li><a href="#/login" data-action="logout">Sign out</a></li></ul></div></div></div></header>
     <main id="main" tabindex="-1"></main></div>`;
@@ -135,9 +139,9 @@ function finishNav(active, focus = true) {
 function renderLogin(msg) {
   state.user = null;
   const ref = state.config?.referenceAccounts;
-  root.innerHTML = html`<main id="main" class="login-wrap" tabindex="-1"><section class="login-art" aria-label="About the registry"><div>${brandSvg}</div><h1>Blue Carbon Registry</h1>
-      <p>Monitoring, reporting and verification for coastal restoration projects, with on-chain record anchoring and traceable credit issuance, transfer and retirement.</p>
-      <ul><li>Field data and evidence submitted from the field</li><li>Independent verification with an auditable decision trail</li><li>Transparent carbon assessment methodology and assumptions</li><li>Public verification of records and credit batches</li></ul></section>
+  root.innerHTML = html`<main id="main" class="login-wrap" tabindex="-1"><section class="login-art" aria-label="About the registry">${shore}<div class="brand">${brandSvg}<span>Blue Carbon Registry</span></div><h1>Trace every credit back to its field record</h1>
+      <p>A registry for mangrove, seagrass and salt-marsh restoration. Each record is hashed and anchored on a blockchain network, so later changes show.</p>
+      <ol class="chain"><li><b>Record</b>Field teams submit measurements and photos.</li><li><b>Verify</b>A verifier accepts, rejects or asks for changes.</li><li><b>Assess</b>Carbon is estimated, then approved by someone else.</li><li><b>Credit</b>Credits are issued, transferred and retired.</li></ol></section>
     <section class="login-form"><h2>Sign in</h2>${msg ? notice("warn", msg) : ""}<form data-form="login" novalidate><div class="fld"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" required></div>
       <div class="fld"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div><div class="field-error" id="login-err" role="alert"></div>
       <p><button type="submit" class="primary">Sign in</button></p></form><p><a href="#/forgot">Forgot your password?</a></p><p><a href="#/verify">Verify a record or credit batch without signing in</a></p>
@@ -157,7 +161,7 @@ function renderRecovery(kind, query) {
   state.user = null;
   const reset = kind === "reset", token = query.token || "";
   const intro = reset ? "Choose a new password for your account. Signing in again is required on every device afterwards." : "Enter the email address of your account. If an account exists, a reset link that expires shortly is sent to it.";
-  root.innerHTML = html`<main id="main" class="login-wrap" tabindex="-1"><section class="login-art" aria-label="About the registry"><div>${brandSvg}</div><h1>Blue Carbon Registry</h1><p>Account recovery</p></section>
+  root.innerHTML = html`<main id="main" class="login-wrap" tabindex="-1"><section class="login-art" aria-label="About the registry">${shore}<div class="brand">${brandSvg}<span>Blue Carbon Registry</span></div><h1>Account recovery</h1></section>
     <section class="login-form"><h2>${reset ? "Choose a new password" : "Reset your password"}</h2><p>${intro}</p>
       <div id="recovery-result" role="status"></div>
       ${reset && !token ? notice("warn", "This reset link is incomplete. Request a new link.") : ""}

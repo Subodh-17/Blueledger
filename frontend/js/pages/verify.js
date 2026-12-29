@@ -10,18 +10,17 @@ export async function page(ctx, seg) {
   ctx.on("save-record", () => save(result));
   const reg = !code ? await ctx.api.get("/public/registry") : null;
   return {
-    title: "Public verification", lede: "Check whether a monitoring record or credit batch matches what was anchored on the blockchain network.",
-    body: html`<form class="card" data-form="verify" role="search"><label for="code">Record code or credit batch</label><div class="flex"><input id="code" name="code" value="${code}" placeholder="For example MR-00001 or CB-00001" required><button type="submit" class="primary">Verify</button></div></form>
+    title: "Public verification", lede: "Check a record or credit batch against the hash anchored on the blockchain network.",
+    body: html`<form class="card" data-form="verify" role="search"><label for="code">Record code or credit batch</label><div class="verify-row"><input id="code" name="code" value="${code}" placeholder="For example MR-00001 or CB-00001" required><button type="submit" class="primary">Verify</button></div></form>
       ${error ? notice(error.status === 404 ? "warn" : "bad", error.status === 404 ? html`No record or credit batch was found for <strong>${code}</strong>. Check the identifier and try again.` : error.message) : ""}
       ${result ? view(result) : ""}
-      ${reg ? html`<h2>Registry summary</h2><div class="notice info">${icon()}<div>${reg.disclaimer}</div></div><div class="grid g4"><div class="kpi"><div class="v">${reg.projects.length}</div><div class="l">Projects</div></div><div class="kpi"><div class="v">${num(reg.totals.issued, 0)}</div><div class="l">Credits issued</div></div><div class="kpi"><div class="v">${num(reg.totals.retired, 0)}</div><div class="l">Credits retired</div></div><div class="kpi"><div class="v">${num(reg.totals.outstanding, 0)}</div><div class="l">Credits outstanding</div></div></div>
+      ${reg ? html`<h2>Registry summary</h2>${notice("info", reg.disclaimer)}<div class="grid g4"><div class="kpi"><div class="v">${reg.projects.length}</div><div class="l">Projects</div></div><div class="kpi"><div class="v">${num(reg.totals.issued, 0)}</div><div class="l">Credits issued</div></div><div class="kpi"><div class="v">${num(reg.totals.retired, 0)}</div><div class="l">Credits retired</div></div><div class="kpi"><div class="v">${num(reg.totals.outstanding, 0)}</div><div class="l">Credits outstanding</div></div></div>
         <h2>Credit batches</h2><p class="small muted">${RANGE_NOTE}</p>${table({ caption: "Credit batches", heads: ["Batch", "Project", "Record", "Quantity", "Retired", "Cancelled", "Status", "Issued", "Transaction"], rows: reg.credits.map((c) => [html`<a href="#/verify/${c.batch_code}">${c.batch_code}</a>${c.is_frozen ? html`<br><span class="badge warn">Frozen on-chain</span>` : ""}`, html`${c.project_code} ${prov(c.data_origin)}`, c.record_code, num(c.quantity, 0), num(c.retired, 0), num(c.cancelled || 0, 0), badge("credit", c.status), fmtTime(c.issued_at), hash(c.tx_hash, 6)]), empty: empty("No credit batches", "") })}` : ""}`,
     after: (root) => root.querySelector("#record-file")?.addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (f) root.querySelector("#file-result").innerHTML = checkFile(await readText(f), result).s;
     }),
   };
 }
-const icon = () => "";
 const readText = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsText(f); });
 
 function save(v) {

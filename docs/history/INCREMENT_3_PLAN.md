@@ -1,8 +1,8 @@
-# SIH25038 Increment 3 — Execution Plan
+# Increment 3 — Execution Plan
 ## Complete Defect Remediation, MRV Integrity, Blockchain Security, Geospatial Verification, Android Integration, CI/CD and Release Readiness
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Baseline:** Increment 2 (V3)  
 **Date:** 2026-10-26  
 **Environment:** Windows Local Workspace (`E:\Projects\blue-carbon-registry-mrv-v3-wip`)  
@@ -35,7 +35,7 @@ Increment 3 is dedicated to closing all unresolved architectural and operational
 
 #### Phase 1: Baseline Establishment, Defect Register & Execution Planning
 - Complete repo audit, file verification, baseline logging.
-- Initialize `docs/SIH25038_INCREMENT_3_PLAN.md` and `docs/SIH25038_INCREMENT_3_DEFECT_REGISTER.md`.
+- Initialize `docs/INCREMENT_3_PLAN.md` and `docs/INCREMENT_3_DEFECT_REGISTER.md`.
 - Ensure strict database volume and credential safety.
 
 #### Phase 2: Complete Defect Discovery & Remediation
@@ -47,7 +47,7 @@ Increment 3 is dedicated to closing all unresolved architectural and operational
 - Audit all carbon equations, IPCC Tier 1 coefficients, conversion factors in `backend/src/methodology/definitions.js` and `services/carbon.js`.
 - Separate observed, estimated, verified, eligible, issued, transferred, retired quantities.
 - Implement versioned methodology governance and independent review gating.
-- Author `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md` detailing all implemented formulas, parameter provenance, uncertainty bounds, and domain-expert review requirements.
+- Author `docs/MRV_SCIENTIFIC_VALIDATION.md` detailing all implemented formulas, parameter provenance, uncertainty bounds, and domain-expert review requirements.
 
 #### Phase 4: Blockchain Security and Credit Lifecycle
 - Resolve the dispute-bypass vulnerability: promote and integrate contract-level credit cancellation and freezing (`BlueCarbonRegistryCancellation.sol` -> contract hardening or active integration).
@@ -63,7 +63,7 @@ Increment 3 is dedicated to closing all unresolved architectural and operational
 
 #### Phase 6: Android Field-Application Integration
 - Document absence of native Android source in workspace.
-- Formulate complete Mobile Integration Specification (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`): REST API contracts, offline SQLite sync, auth token refresh, multipart evidence upload, and test harness.
+- Formulate complete Mobile Integration Specification (`docs/ANDROID_INTEGRATION_GUIDE.md`): REST API contracts, offline SQLite sync, auth token refresh, multipart evidence upload, and test harness.
 
 #### Phase 7: CI/CD and Reproducible Testing
 - Implement complete GitHub Actions workflow (`.github/workflows/ci.yml`) covering linting, frontend check, backend tests, contract tests, security audit, and secret scanning.
@@ -84,4 +84,4 @@ Increment 3 is dedicated to closing all unresolved architectural and operational
 - Execute all tests across contracts, backend, frontend, backup/restore drills, and CI validation.
 
 #### Phase 12: Documentation & Final Release Review
-- Update `docs/SIH25038_REQUIREMENTS_TRACEABILITY.md`, `docs/SIH25038_IMPLEMENTATION_REPORT.md`, `docs/SIH25038_TEST_REPORT.md`, `docs/SIH25038_INCREMENT_3_REPORT.md`, and `docs/SIH25038_INCREMENT_3_FINAL_AUDIT.md`.
+- Update `docs/REQUIREMENTS_TRACEABILITY.md`, `docs/IMPLEMENTATION_REPORT.md`, `docs/TEST_REPORT.md`, `docs/INCREMENT_3_REPORT.md`, and `docs/INCREMENT_3_FINAL_AUDIT.md`.
