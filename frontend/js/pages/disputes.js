@@ -1,7 +1,7 @@
 // Disputes on a credit batch. Active disputes pause transfers and retirements in the registry AND freeze the batch on-chain
 // via setBatchFrozen until dismissed/withdrawn. Upheld disputes keep the freeze until credits are cancelled via cancelCredits and the dispute is resolved.
 import { postIdempotent } from "../api.js";
-import { html, badge, name, num, table, empty, notice, opts, field, fmtTime } from "../util.js";
+import { html, plural, badge, name, num, table, empty, notice, opts, field, fmtTime } from "../util.js";
 
 const CATEGORIES = ["EVIDENCE", "DOUBLE_COUNTING", "OWNERSHIP", "CALCULATION", "OTHER"];
 const EVENT = { RAISED: "Raised", REVIEW_STARTED: "Review started", UPHELD: "Upheld", DISMISSED: "Dismissed", WITHDRAWN: "Withdrawn", RESOLVED: "Resolved" };
@@ -56,19 +56,19 @@ export async function panel(ctx, creditId, { balances = [] } = {}) {
       const reason = f.elements.reason.value.trim();
       const bal = holdableBalances.find((b) => b.org_id === holderOrgId)?.balance || 0;
       if (!Number.isInteger(amount) || amount < 1) { err.textContent = "Enter a whole number of at least 1."; f.elements.amount.focus(); return; }
-      if (amount > bal) { err.textContent = `Selected holder has only ${num(bal, 0)} credit(s) remaining.`; f.elements.amount.focus(); return; }
+      if (amount > bal) { err.textContent = `Selected holder has only ${plural(bal, "credit")} remaining.`; f.elements.amount.focus(); return; }
       if (reason.length < 5) { err.textContent = "Enter a cancellation reason (at least 5 characters)."; f.elements.reason.focus(); return; }
       const holder = holdableBalances.find((b) => b.org_id === holderOrgId);
       const ok = await ctx.confirm({
-        title: `Cancel ${amount} credit(s) on-chain?`,
+        title: `Cancel ${plural(amount, "credit")} on-chain?`,
         danger: true,
         confirmLabel: "Cancel credits permanently",
-        body: html`<p>${amount} outstanding credit(s) held by ${holder?.name || "this organization"} will be permanently cancelled on-chain and removed from circulating supply.</p>`,
+        body: html`<p>${plural(amount, "outstanding credit")} held by ${holder?.name || "this organization"} will be permanently cancelled on-chain and removed from circulating supply.</p>`,
       });
       if (!ok.ok) return;
       const out = await postIdempotent(ctx, `${creditId}:cancel`, `/credits/${creditId}/cancel`, { holderOrgId, amount, disputeId, reason }, f.querySelector("button[type=submit]"));
       if (!out) return;
-      ctx.toast(`Cancelled ${out.cancelledAmount} credit(s) on-chain`);
+      ctx.toast(`Cancelled ${plural(out.cancelledAmount, "credit")} on-chain`);
       ctx.refresh();
     });
   }
