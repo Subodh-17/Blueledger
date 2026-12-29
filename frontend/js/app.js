@@ -98,6 +98,7 @@ async function route(opts = {}) {
   try {
     if (page === "verify") return await renderPublic(segments, live);
     if (page === "forgot" || page === "reset") return renderRecovery(page, query);
+    if (page === "register" && !getToken()) return renderRegister();
     if (page === "login" && !getToken()) return renderLogin();
     if (!getToken()) return renderLogin();
     if (!state.config) state.config = await api.get("/config");
@@ -144,7 +145,7 @@ function renderLogin(msg) {
       <ol class="chain"><li><b>Record</b>Field teams submit measurements and photos.</li><li><b>Verify</b>A verifier accepts, rejects or asks for changes.</li><li><b>Assess</b>Carbon is estimated, then approved by someone else.</li><li><b>Credit</b>Credits are issued, transferred and retired.</li></ol></section>
     <section class="login-form"><h2>Sign in</h2>${msg ? notice("warn", msg) : ""}<form data-form="login" novalidate><div class="fld"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" required></div>
       <div class="fld"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div><div class="field-error" id="login-err" role="alert"></div>
-      <p><button type="submit" class="primary">Sign in</button></p></form><p><a href="#/forgot">Forgot your password?</a></p><p><a href="#/verify">Verify a record or credit batch without signing in</a></p>
+      <p><button type="submit" class="primary">Sign in</button></p></form><p>New here? <a href="#/register">Create an account</a></p><p><a href="#/forgot">Forgot your password?</a></p><p><a href="#/verify">Verify a record or credit batch without signing in</a></p>
       <p class="small muted"><strong>Student prototype.</strong> Not an accredited registry and not run by any government body. Its credits have no legal or market value.</p>
       ${ref ? html`<details><summary>Reference accounts for the local reference dataset</summary><p class="small muted">Available only while reference data is loaded in a non-production environment.</p><ul>${ref.accounts.map((a) => html`<li><button type="button" class="secondary sm" data-action="fill" data-email="${a.email}" data-password="${ref.password}">${name("role", a.role)}: ${a.name}</button></li>`)}</ul></details>` : ""}</section></main>`.s;
   document.title = "Sign in — Blue Carbon Registry";
@@ -154,7 +155,36 @@ function renderLogin(msg) {
     catch (e) { err.textContent = e.message; f.elements.password.value = ""; f.elements.password.focus(); } finally { btn.disabled = false; }
   };
   acts.fill = (b) => { const f = root.querySelector("form[data-form=login]"); f.elements.email.value = b.dataset.email; f.elements.password.value = b.dataset.password; f.elements.password.focus(); };
-  if (!state.config) api.get("/config").then((c) => { state.config = c; if (c.referenceAccounts && !getToken()) renderLogin(msg); }).catch(() => {});
+  if (!state.config) api.get("/config").then((c) => { state.config = c; if (c.referenceAccounts && root.querySelector("form[data-form=login]")) renderLogin(msg); }).catch(() => {});
+}
+
+function renderRegister() {
+  state.user = null;
+  const input = (id, label, type, autocomplete, help) => html`<div class="fld"><label for="${id}">${label}<span class="req" aria-hidden="true">*</span></label><input id="${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" required>${help ? html`<div class="help">${help}</div>` : ""}</div>`;
+  root.innerHTML = html`<main id="main" class="login-wrap" tabindex="-1"><section class="login-art" aria-label="About the registry">${shore}<div class="brand">${brandSvg}<span>Blue Carbon Registry</span></div><h1>Create an account</h1></section>
+    <section class="login-form"><h2>Create an account</h2><p>New accounts are for field teams. Projects appear once a registry administrator has added you to an organization.</p>
+      <form data-form="register" novalidate>${input("name", "Full name", "text", "name")}${input("email", "Email address", "email", "username")}
+        ${input("password", "Password", "password", "new-password", "At least 12 characters, without your name or common words.")}${input("confirm", "Repeat password", "password", "new-password")}
+        <div class="field-error" id="register-err" role="alert"></div>
+        <p><button type="submit" class="primary">Create account</button></p></form>
+      <p>Already have an account? <a href="#/login">Sign in</a></p>
+      <p class="small muted"><strong>Student prototype.</strong> Not an accredited registry and not run by any government body. Its credits have no legal or market value.</p></section></main>`.s;
+  document.title = "Create an account — Blue Carbon Registry";
+  const LABEL = { name: "Full name", email: "Email address", password: "Password" };
+  forms.register = async (f) => {
+    const err = f.querySelector("#register-err"), btn = f.querySelector("button[type=submit]"), v = (k) => f.elements[k].value;
+    const stop = (k, msg) => { err.textContent = msg; f.elements[k].focus(); };
+    err.textContent = "";
+    for (const k of ["name", "email", "password"]) if (!v(k).trim()) return stop(k, `Enter your ${LABEL[k].toLowerCase()}.`);
+    if (v("password") !== v("confirm")) return stop("confirm", "The two passwords do not match.");
+    btn.disabled = true;
+    try { const r = await api.post("/auth/register", { name: v("name").trim(), email: v("email").trim(), password: v("password") }); setToken(r.token); state.user = r.user; state.config = null; root.innerHTML = ""; ctx.go("#/overview"); }
+    catch (e) {
+      const k = Object.keys(LABEL).find((x) => e.details?.[x]);
+      if (k) stop(k, `${LABEL[k]}: ${e.details[k]}.`); else err.textContent = e.status === 409 ? "This email address already has an account. Sign in, or use another address." : e.message;
+    } finally { btn.disabled = false; }
+  };
+  document.getElementById("main").focus({ preventScroll: true }); announce(document.title);
 }
 
 function renderRecovery(kind, query) {

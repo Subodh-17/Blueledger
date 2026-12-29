@@ -523,6 +523,22 @@ test("credit batch: a pending key belongs to the user who created it; another us
 });
 
 
+test("sign-up: mistakes are explained at the form, and a new account is told why it sees no projects", async () => {
+  w.sessionStorage.clear(); w.location.hash = "#/register"; await sleep(300);
+  assert.equal(w.location.hash, "#/register"); assert.deepEqual(a11y(), []);
+  const email = `newcomer-${Date.now()}@test.invalid`, form = () => doc.querySelector("form[data-form=register]"), err = () => doc.getElementById("register-err").textContent;
+  const send = async (o) => { Object.entries(o).forEach(([k, v]) => { form().elements[k].value = v; }); ev(form(), "submit"); await sleep(800); };
+  const accounts = async () => Number((await db.query("SELECT COUNT(*) AS n FROM users WHERE email=$1", [email])).rows[0].n);
+  await send({ name: "Mira Sen", email, password: "Tidal-Marsh-Study-7", confirm: "Tidal-Marsh-Study-8" }); assert.match(err(), /do not match/);
+  await send({ password: "short", confirm: "short" }); assert.match(err(), /^Password: must be at least 12 characters/);
+  await send({ email: "admin@nccr.example", password: "Tidal-Marsh-Study-7", confirm: "Tidal-Marsh-Study-7" }); assert.match(err(), /already has an account/);
+  assert.equal(await accounts(), 0);
+  await send({ email }); await sleep(900);
+  assert.equal(await accounts(), 1); assert.equal(w.location.hash, "#/overview");
+  assert.match(doc.querySelector("#main").textContent, /administrator still has to add you to an organization/); assert.deepEqual(a11y(), []);
+  await login("field.trust@field.example"); assert.doesNotMatch(doc.querySelector("#main").textContent, /still has to add you/);
+});
+
 test("navigation: a slow page that finishes after the user moved on does not overwrite the current page or its handlers", async () => {
   await login("admin@nccr.example"); unstub(); await nav("#/overview");
   const real = realFetch();
