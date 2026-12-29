@@ -1,8 +1,8 @@
-# SIH25038 Increment 4 — Implementation & Feature Report
+# Increment 4 — Implementation & Feature Report
 ## Native Android Client Development, Adversarial Smart-Contract Hardening, Dependency Remediation, and CI/CD Multi-Job Integration
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Milestone:** Increment 4 Complete  
 **Date:** 2026-10-26  
 **Auditor:** Antigravity Autonomous Systems Engineering Team  
@@ -11,7 +11,7 @@
 
 ### 1. Executive Summary
 
-Increment 4 elevates the SIH25038 platform from an audited backend/web codebase to an end-to-end multi-platform enterprise architecture. This increment implemented the native Android field client, fortified smart contract edge cases with adversarial tests, resolved high-severity blockchain tooling vulnerabilities, formalized MRV reference calculations, and extended the GitHub Actions CI/CD pipeline to cover Android builds.
+Increment 4 elevates the platform from an audited backend/web codebase to an end-to-end multi-platform enterprise architecture. This increment implemented the native Android field client, fortified smart contract edge cases with adversarial tests, resolved high-severity blockchain tooling vulnerabilities, formalized MRV reference calculations, and extended the GitHub Actions CI/CD pipeline to cover Android builds.
 
 ---
 
@@ -73,7 +73,7 @@ To satisfy the mobile field data collection requirement without relying on web b
 - Result: **0 Critical, 0 High vulnerabilities**. High-severity advisories reduced from 15 to 0. All 50 contract tests compile and run with 100% stability.
 
 #### 2.4 Scientific MRV Documentation & Mathematical Reconciliation (INC4-004, INC4-009)
-- Updated `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md` with Section 7:
+- Updated `docs/MRV_SCIENTIFIC_VALIDATION.md` with Section 7:
   - Worked Example A: 100ha Mangrove Restoration (Planted, Tropical Wet, 1.0000 Julian year). Full-precision breakdown of Biomass ($2,439.32$ tCO2e), Soil ($594.00$ tCO2e), Central Total ($3,033.32$ tCO2e), Conservative 95% CI Lower Bound ($2,650.24$ tCO2e), and 15% Risk Buffer Net Eligible Credits ($2,252$ whole tonnes).
   - Mathematical Reconciliation: Clarified that the software compounds 95% CI parameter lower bounds ($g=9.4, R=0.47, CF=0.429, EF_{\text{REWET}}=1.30$), producing $2,650.24\text{ tCO}_2\text{e}$ (reconciling the earlier rounding typo of $2,651.19$), which nets to $2,252.70\text{ tCO}_2\text{e} \to \lfloor 2,252.70 \rfloor = \mathbf{2,252}$ credits for 1 year, and exactly $9,010$ credits across a 4-year cycle.
   - Added automated regression test `worked example A2` to `backend/tests/carbon.test.js`, asserting intermediate carbon pools, lower bounds, buffer deductions, and discrete integer flooring across both 1-year and 4-year monitoring windows ($12,133.29$ central, $10,600.95$ lower bound, $9,010$ eligible credits = $2,252.5\text{ credits/yr}$). Backend test suite verified at **196 passing tests**.
@@ -105,11 +105,11 @@ To satisfy the mobile field data collection requirement without relying on web b
 | `blockchain/package.json` | Updated | Added dependency overrides for `ws` and `adm-zip` |
 | `blockchain/test/BlueCarbonRegistry.test.js` | Updated | Added 7 adversarial and lifecycle contract tests (now 50 tests) |
 | `.github/workflows/ci.yml` | Updated | Added Android build and unit test job |
-| `docs/SIH25038_INCREMENT_4_BASELINE.md` | Created | Baseline state and independent test reproduction |
-| `docs/SIH25038_INCREMENT_4_DEFECT_REGISTER.md` | Created | Tracking INC4-001 through INC4-006 |
-| `docs/SIH25038_INCREMENT_4_IMPLEMENTATION_REPORT.md` | Created | This implementation report |
-| `docs/SIH25038_INCREMENT_4_TEST_REPORT.md` | Created | Detailed test execution report |
-| `docs/SIH25038_INCREMENT_4_FINAL_AUDIT.md` | Created | Final release readiness and security audit |
-| `docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md` | Updated | Documented newly created `android/` codebase and build instructions |
-| `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md` | Updated | Added Section 7 worked reference examples |
-| `docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` | Updated | Traceability matrix updated with Increment 4 verifications |
+| `docs/INCREMENT_4_BASELINE.md` | Created | Baseline state and independent test reproduction |
+| `docs/INCREMENT_4_DEFECT_REGISTER.md` | Created | Tracking INC4-001 through INC4-006 |
+| `docs/INCREMENT_4_IMPLEMENTATION_REPORT.md` | Created | This implementation report |
+| `docs/INCREMENT_4_TEST_REPORT.md` | Created | Detailed test execution report |
+| `docs/INCREMENT_4_FINAL_AUDIT.md` | Created | Final release readiness and security audit |
+| `docs/ANDROID_INTEGRATION_GUIDE.md` | Updated | Documented newly created `android/` codebase and build instructions |
+| `docs/MRV_SCIENTIFIC_VALIDATION.md` | Updated | Added Section 7 worked reference examples |
+| `docs/REQUIREMENTS_TRACEABILITY.md` | Updated | Traceability matrix updated with Increment 4 verifications |

@@ -1,5 +1,5 @@
 // Project directory and project detail (full lifecycle: monitoring, evidence, review, assessment, approval, chain record, credits).
-import { RANGE_NOTE, html, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, formData, withQuery, hash, ECO, REST, actionLabel, bytes } from "../util.js";
+import { RANGE_NOTE, html, plural, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, formData, withQuery, hash, ECO, REST, actionLabel, bytes } from "../util.js";
 import { mapView } from "../ui.js";
 import { determinations } from "./governance.js";
 
@@ -18,7 +18,7 @@ export async function page(ctx, seg, query) {
       <div><label for="status">Lifecycle</label><select id="status" name="status">${opts(["ACTIVE", "ON_HOLD", "CLOSED"].map((x) => [x, label("project", x)]), e.status, "All")}</select></div>
       <div><label for="verification">Verification</label><select id="verification" name="verification">${opts(["PENDING", "VERIFIED", "NEEDS_REVISION", "REJECTED"].map((x) => [x, label("verification", x)]), e.verification, "All")}</select></div>
       <div><label for="creditStatus">Credits</label><select id="creditStatus" name="creditStatus">${opts(["NONE", "ELIGIBLE", "APPROVED", "ISSUED"].map((x) => [x, label("creditStage", x)]), e.creditStatus, "All")}</select></div>
-      <div><button type="submit" class="secondary">Apply</button> <a class="btn ghost" href="#/projects">Clear</a></div></form>
+      <div><button type="submit" class="secondary">Apply</button> <a class="btn secondary" href="#/projects">Clear</a></div></form>
       ${table({ caption: "Projects", sort: p, sortBase: (k, d) => href({ sort: k, dir: d, page: "" }), heads: [["Code", "code"], ["Project", "name"], "Habitat", ["Area (ha)", "area"], "Lifecycle", "Verification", "Credits", "Last monitoring", ["Updated", "updated"]],
         rows: r.projects.map((x) => [html`<a href="#/projects/${x.id}">${x.code}</a>`, html`<strong>${x.name}</strong><br><span class="small muted">${x.region} · ${x.organization_name}</span> ${prov(x.data_origin)}`, name("eco", x.ecosystem_type), num(x.area_hectares), badge("project", x.status), badge("verification", x.verification_status),
           x.credit_status === "ISSUED" ? html`${num(x.credits_issued, 0)} issued` : badge("creditStage", x.credit_status), fmtDate(x.last_monitoring_date), fmtDate(x.updated_at)]),
@@ -76,12 +76,12 @@ async function detail(ctx, id) {
   const st = (done, active, fail) => (fail ? "fail" : done ? "done" : active ? "active" : "");
   const steps = [
     ["Project registered", "Registered", "done"], ["Monitoring", `${d.records.filter((r) => r.status !== "DRAFT").length} submitted`, st(has(["SUBMITTED", "UNDER_REVIEW", "VERIFIED", "REJECTED", "NEEDS_REVISION"]), has(["DRAFT"]))],
-    ["Evidence", `${d.evidence.length} item(s)`, st(d.evidence.length && d.evidence.every((e) => e.verification_status === "VERIFIED"), d.evidence.length)],
+    ["Evidence", plural(d.evidence.length, "item"), st(d.evidence.length && d.evidence.every((e) => e.verification_status === "VERIFIED"), d.evidence.length)],
     ["Review", has(["UNDER_REVIEW"]) ? "In progress" : has(["SUBMITTED"]) ? "Awaiting" : "—", st(has(["VERIFIED", "REJECTED", "NEEDS_REVISION"]), has(["UNDER_REVIEW", "SUBMITTED"]))],
     ["Verification", label("verification", p.verification_status), st(has(["VERIFIED"]), false, p.verification_status === "REJECTED" && !has(["VERIFIED"]))],
     ["Carbon assessment", curCalcs.length ? `${num(curCalcs.at(-1).estimate_tco2e)} tCO₂e (estimate)` : "—", st(curCalcs.length, has(["VERIFIED"]))],
     ["Approval", curCalcs.some((c) => c.approval_status === "APPROVED") ? "Approved" : curCalcs.length ? "Awaiting" : "—", st(curCalcs.some((c) => c.approval_status === "APPROVED"), curCalcs.length, curCalcs.some((c) => c.approval_status === "REJECTED"))],
-    ["Blockchain record", d.transactions.length ? `${d.transactions.length} transaction(s)` : "—", st(d.transactions.length, false)], ["Credits", d.credits.length ? `${num(d.credits.reduce((a, c) => a + Number(c.amount_tonnes), 0), 0)} issued` : "—", st(d.credits.length, false)],
+    ["Blockchain record", d.transactions.length ? plural(d.transactions.length, "transaction") : "—", st(d.transactions.length, false)], ["Credits", d.credits.length ? `${num(d.credits.reduce((a, c) => a + Number(c.amount_tonnes), 0), 0)} issued` : "—", st(d.credits.length, false)],
   ];
   ctx.on("status", async (b) => {
     const to = b.dataset.to, hold = to === "ON_HOLD";

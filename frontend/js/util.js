@@ -26,13 +26,13 @@ const L = {
   op: { PENDING: ["Not submitted", "neutral"], SUBMITTED: ["Pending confirmation", "warn"], CONFIRMED: ["Confirmed; registry update pending", "warn"], COMPLETED: ["Completed", "ok"], FAILED: ["Failed", "bad"] },
   storage: { STORED: ["Stored on server", "ok"], MISSING: ["Stored file missing", "bad"], REFERENCE_ONLY: ["Reference only", "neutral"] },
   ipfs: { NOT_CONFIGURED: ["IPFS not configured", "neutral"], PINNED: ["Pinned to IPFS", "ok"], UNAVAILABLE: ["IPFS unavailable", "warn"] },
-  validation: { UNVALIDATED: ["Unvalidated placeholder", "warn"], ILLUSTRATION_ONLY: ["Illustration only", "neutral"] },
+  validation: { PENDING_REVIEW: ["Pending review", "warn"],  UNVALIDATED: ["Unvalidated placeholder", "warn"], ILLUSTRATION_ONLY: ["Illustration only", "neutral"] },
   method: { APPROVED: ["Independently reviewed", "ok"], PENDING_REVIEW: ["Pending independent review", "warn"], REJECTED: ["Review rejected", "bad"], WITHDRAWN: ["Review withdrawn", "neutral"], STALE_REVIEW: ["Review out of date", "warn"], ILLUSTRATIVE_ONLY: ["Illustration only", "neutral"], UNKNOWN: ["Unknown version", "neutral"] },
   determination: { SUBMITTED: ["Awaiting review", "warn"], ACCEPTED: ["Accepted", "ok"], REJECTED: ["Rejected", "bad"], SUPERSEDED: ["Superseded", "neutral"] },
   severity: { INFO: ["Information", "info"], ACTION: ["Action needed", "warn"], WARNING: ["Warning", "warn"], CRITICAL: ["Critical", "bad"] },
   active: { true: ["Active", "ok"], false: ["Deactivated", "neutral"] },
 };
-export const badge = (kind, v) => { const [t, tone] = (L[kind] && L[kind][v]) || [String(v ?? "—").replaceAll("_", " "), "neutral"]; return html`<span class="badge ${tone}">${t}</span>`; };
+export const badge = (kind, v) => { const [t, tone] = (L[kind] && L[kind][v]) || [name("", v), "neutral"]; return html`<span class="badge ${tone}">${t}</span>`; };
 export const label = (kind, v) => (L[kind] && L[kind][v] ? L[kind][v][0] : String(v ?? "—"));
 const NAMES = {
   dcat: { EVIDENCE: "Evidence", DOUBLE_COUNTING: "Possible double counting", OWNERSHIP: "Ownership", CALCULATION: "Calculation", OTHER: "Other" },
@@ -61,17 +61,22 @@ export const num = (n, d = 2) => (n == null || n === "" || Number.isNaN(Number(n
 export const bytes = (n) => (n == null ? "—" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 // Shown beside every estimate: a reader otherwise takes the range for the accuracy of the site.
 export const RANGE_NOTE = "Tonnages use general average rates, not carbon measured at this site. Any range shown is not the accuracy of the site: the true amount can fall well outside it.";
-export const hash = (h, n = 10) => (h ? html`<span class="hash"><code title="${h}">${h.slice(0, 2 + n)}…${h.slice(-6)}</code><button type="button" class="secondary sm" data-action="copy" data-value="${h}" aria-label="Copy full value">Copy</button></span>` : "—");
+export const hash = (h, n = 10) => (h ? html`<span class="hash"><code title="${h}">${h.slice(0, 2 + n)}…${h.slice(-6)}</code><button type="button" class="secondary sm" data-action="copy" data-value="${h}" aria-label="Copy full value" title="Copy full value">${icon("copy")}</button></span>` : "—");
+
+export const plural = (n, one, many = `${one}s`) => `${num(n, 0)} ${Number(n) === 1 ? one : many}`;
 
 // ── tables, pagination, forms ──
+// Phones show each row as a card (css .cards), so every cell carries its column name, and roles keep the table semantics.
+const isNum = (c) => /^-?[\d,]+(\.\d+)?$/.test(val(c)), short = (c) => !/<button type="button" class="(primary|secondary|danger) sm"/.test(val(c)) && val(c).split(/<br>/).every((p) => p.replace(/<[^>]*>/g, "").trim().length <= 22);
 export const table = ({ caption, heads, rows, empty, sort, sortBase }) => {
   if (!rows.length) return empty || html`<div class="empty"><strong>Nothing to show</strong>No matching records.</div>`;
-  return html`<div class="table-wrap" tabindex="0" role="region" aria-label="${caption}"><table><caption class="vh">${caption}</caption><thead><tr>${heads.map((h) => {
+  const nums = heads.map((_, i) => i > 0 && rows.some((r) => isNum(r[i])) && rows.every((r) => isNum(r[i]) || val(r[i]) === "—"));
+  return html`<div class="table-wrap cards" tabindex="0" role="region" aria-label="${caption}"><table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${heads.map((h, i) => {
     const [text, key] = Array.isArray(h) ? h : [h];
-    if (!key || !sort) return html`<th scope="col">${text}</th>`;
+    if (!key || !sort) return html`<th scope="col" role="columnheader" class="${nums[i] ? "num" : ""}">${text}</th>`;
     const active = sort.sort === key, dir = active ? (sort.dir === "asc" ? "desc" : "asc") : "asc";
-    return html`<th scope="col" aria-sort="${active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}"><a href="${sortBase(key, dir)}">${text}${active ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}</a></th>`;
-  })}</tr></thead><tbody>${rows.map((r) => html`<tr>${r.map((c, i) => (i === 0 ? html`<th scope="row" class="rowhead">${c}</th>` : html`<td>${c}</td>`))}</tr>`)}</tbody></table></div>`;
+    return html`<th scope="col" role="columnheader" class="${nums[i] ? "num" : ""}" aria-sort="${active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}"><a href="${sortBase(key, dir)}">${text}${active ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}</a></th>`;
+  })}</tr></thead><tbody role="rowgroup">${rows.map((r) => html`<tr role="row">${r.map((c, i) => (i === 0 ? html`<th scope="row" role="rowheader" class="rowhead ${short(c) ? "nowrap" : ""}">${c}</th>` : html`<td role="cell" data-label="${[heads[i]].flat()[0]}" class="${nums[i] ? "num" : ""} ${short(c) ? "nowrap" : ""}">${c}</td>`))}</tr>`)}</tbody></table></div>`;
 };
 export const pager = (p, href) => (!p || p.total === 0 ? "" : html`<nav class="pager" aria-label="Pagination"><span>Showing ${(p.page - 1) * p.pageSize + 1}–${Math.min(p.total, p.page * p.pageSize)} of ${p.total}</span>
   <span class="btns">${p.page > 1 ? html`<a class="btn secondary sm" href="${href(p.page - 1)}" rel="prev">Previous</a>` : ""}<span class="small">Page ${p.page} of ${p.totalPages}</span>${p.page < p.totalPages ? html`<a class="btn secondary sm" href="${href(p.page + 1)}" rel="next">Next</a>` : ""}</span></nav>`);

@@ -42,7 +42,7 @@ Every commit between pre-Claude base `7a4f1cb` and `211b654` was inspected file 
 | `e2e/browser.spec.js`, `e2e/run.js` | `894c9e3` | **Valid Test** | Fixes tautological mobile overflow assertion (`sw <= 391` instead of `sw <= window.innerWidth + 1`); adds uphold→cancel→resolve E2E flow; Windows `shell: isWin` fix for `npm root -g`. |
 | `scripts/check-frontend.js` | `894c9e3` | **Valid Cleanup** | Removes prohibited-wording censorship (`demo`, `prototype`, etc.) while keeping syntax, import, CSP, manifest, and WCAG contrast checks. |
 | `docs/history/*` (20 moved files + `README.md`) | `894c9e3` | **Valid Hygiene** | Pure archive move separating historical reports from active docs. |
-| `README.md`, `CHANGELOG.md`, `docs/API.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md`, `docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`, `docs/ZERO_DOLLAR_HOSTING_ARCHITECTURE.md` | `894c9e3`, `9a7e213` | **Mostly Valid (Minor Staleness)** | `ZERO_DOLLAR_HOSTING_ARCHITECTURE.md` still describes Render backend rewrites despite `bd4bd79` switching Vercel to same-origin `/api/index`. |
+| `README.md`, `CHANGELOG.md`, `docs/API.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md`, `docs/ANDROID_INTEGRATION_GUIDE.md`, `docs/ZERO_DOLLAR_HOSTING_ARCHITECTURE.md` | `894c9e3`, `9a7e213` | **Mostly Valid (Minor Staleness)** | `ZERO_DOLLAR_HOSTING_ARCHITECTURE.md` still describes Render backend rewrites despite `bd4bd79` switching Vercel to same-origin `/api/index`. |
 | `docs/engineering-quality/*.md` (7 files) | `211b654` | **Mostly Valid (Minor Imprecision)** | Accurate test counts, honest open risks; `SECURITY_REVIEW.md` says "encrypted" without noting `EVIDENCE_ENCRYPTION` defaults to `off`. |
 
 ---

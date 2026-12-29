@@ -1,7 +1,7 @@
-# SIH25038 Increment 4 — Independent Baseline Audit Report
+# Increment 4 — Independent Baseline Audit Report
 ## Baseline State, Environment Inventory, Test Reproduction & Gap Analysis
 
-**Project:** Blockchain-Based Blue Carbon Registry and MRV System (SIH25038)  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Baseline Evaluated:** V3 Increment 3  
 **Date of Audit:** 2026-10-26  
 **Auditor:** Antigravity Autonomous Systems Engineering Team  
@@ -89,10 +89,10 @@ The Increment 3 claim of 261 passing deterministic checks across frontend, contr
 
 | Area | Baseline State | Gap Identified for Increment 4 | Required Action |
 |---|---|---|---|
-| **Android Field App** | Architecture & Specification document only (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`); zero native source files in `android/`. | No native Android project exists in workspace. | Create complete native Android application under `android/` with Gradle, Room DB, WorkManager sync, CameraX, and REST client. |
+| **Android Field App** | Architecture & Specification document only (`docs/ANDROID_INTEGRATION_GUIDE.md`); zero native source files in `android/`. | No native Android project exists in workspace. | Create complete native Android application under `android/` with Gradle, Room DB, WorkManager sync, CameraX, and REST client. |
 | **Blockchain Security** | Contract freezing and cancellation implemented; devDependencies report vulnerabilities in `npm audit`. | `blockchain/package.json` devDependencies show 43 vulnerabilities (15 high) in tooling (`adm-zip`, `ws`, `serialize-javascript`, etc.). | Audit root causes; evaluate and apply safe dependency updates/overrides without breaking solc Paris compatibility. |
 | **Smart Contract Lifecycle** | `BlueCarbonRegistry.sol` contains freeze and cancellation functions; proposal contract `BlueCarbonRegistryCancellation.sol` exists alongside. | Harmonize contracts, verify complete lifecycle authorization (11 stages), and test edge cases (zero/negative cancellation, replay, double-freeze). | Add comprehensive edge-case adversarial tests for contract lifecycle. |
-| **Scientific MRV** | Mathematical equations documented; Tier 1 defaults pending independent review. | Formalize reference datasets, review boundary constraints, and ensure end-to-end auditability from field plot to issued credit. | Update `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md` with explicit reference comparison tables. |
+| **Scientific MRV** | Mathematical equations documented; Tier 1 defaults pending independent review. | Formalize reference datasets, review boundary constraints, and ensure end-to-end auditability from field plot to issued credit. | Update `docs/MRV_SCIENTIFIC_VALIDATION.md` with explicit reference comparison tables. |
 | **Deployment & CI/CD** | Production Dockerfile and CI workflow created. | Docker Desktop daemon not active on local host; verify container build compatibility and validate CI workflow YAML. | Perform static linting of Dockerfile and CI workflow; report runtime daemon status accurately. |
 
 ---
