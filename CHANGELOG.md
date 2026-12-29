@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Fixed: when a network provider refused a request, the public chain status could show the provider's full address, including its access key. Only the host name is shown now.
 - Added: a sign-up page for the existing `POST /auth/register`. New accounts see no project until an administrator adds them to an organization, and the overview says so.
 - Fixed: a transaction with an unknown outcome could lose its number to the next one, also after a restart. The same signed bytes are now sent again, and nothing new is sent until it is found or the waiting time has passed.
 - Changed: changing on-chain roles and proposing an administrator need an `Idempotency-Key`, so a repeated request is not a second transaction.
