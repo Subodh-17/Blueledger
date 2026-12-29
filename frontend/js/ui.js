@@ -79,10 +79,10 @@ export function barChart({ labels, series, unit, title, desc }) {
   const gw = iw / labels.length, bw = Math.max(3, Math.min(26, (gw - 6) / series.length));
   const ticks = [0, 0.5, 1].map((f) => top * f);
   const bars = labels.map((l, i) => series.map((s, k) => { const v = s.values[i], h = (v / top) * ih; return `<rect class="s${k}" x="${(m.l + i * gw + (gw - bw * series.length) / 2 + k * bw).toFixed(1)}" y="${(m.t + ih - h).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${Math.max(0, h).toFixed(1)}"><title>${esc(s.name)}, ${esc(l)}: ${v} ${esc(unit)}</title></rect>`; }).join("")).join("");
-  const every = Math.ceil(labels.length / Math.floor(iw / 38)), month = (l) => new Date(`${l}-15T12:00:00Z`).toLocaleString(undefined, { month: "short" });
+  const every = Math.ceil(labels.length / Math.floor(iw / 38)), month = (l, o) => new Date(`${l}-15T12:00:00Z`).toLocaleString(undefined, { month: "short", ...o }), y = { year: "numeric" };
   const xl = labels.map((l, i) => ((labels.length - 1 - i) % every === 0 ? `<text x="${(m.l + i * gw + gw / 2).toFixed(1)}" y="${H - 6}" font-size="13" text-anchor="middle">${esc(month(l))}</text>` : "")).join("");
   const yl = ticks.map((t) => `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${(m.t + ih - (t / top) * ih).toFixed(1)}" y2="${(m.t + ih - (t / top) * ih).toFixed(1)}"/><text x="${m.l - 6}" y="${(m.t + ih - (t / top) * ih + 4).toFixed(1)}" font-size="13" text-anchor="end">${t.toLocaleString()}</text>`).join("");
-  return html`<figure><p class="small muted">${unit[0].toUpperCase() + unit.slice(1)} per month</p><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}. ${desc || ""}">${raw(yl + bars + xl)}</svg>
+  return html`<figure><p class="small muted">${unit[0].toUpperCase() + unit.slice(1)} per month, ${month(labels[0], y)} to ${month(labels.at(-1), y)}</p><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}. ${desc || ""}">${raw(yl + bars + xl)}</svg>
     <div class="legend">${series.map((s, k) => html`<span><i class="chart-key s${k}"></i>${s.name}</span>`)}</div></figure>`;
 }
 const niceMax = (v) => { const p = 10 ** Math.floor(Math.log10(v)), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };

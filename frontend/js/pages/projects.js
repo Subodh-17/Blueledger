@@ -18,7 +18,7 @@ export async function page(ctx, seg, query) {
       <div><label for="status">Lifecycle</label><select id="status" name="status">${opts(["ACTIVE", "ON_HOLD", "CLOSED"].map((x) => [x, label("project", x)]), e.status, "All")}</select></div>
       <div><label for="verification">Verification</label><select id="verification" name="verification">${opts(["PENDING", "VERIFIED", "NEEDS_REVISION", "REJECTED"].map((x) => [x, label("verification", x)]), e.verification, "All")}</select></div>
       <div><label for="creditStatus">Credits</label><select id="creditStatus" name="creditStatus">${opts(["NONE", "ELIGIBLE", "APPROVED", "ISSUED"].map((x) => [x, label("creditStage", x)]), e.creditStatus, "All")}</select></div>
-      <div><button type="submit" class="secondary">Apply</button> <a class="btn ghost" href="#/projects">Clear</a></div></form>
+      <div><button type="submit" class="secondary">Apply</button> <a class="btn secondary" href="#/projects">Clear</a></div></form>
       ${table({ caption: "Projects", sort: p, sortBase: (k, d) => href({ sort: k, dir: d, page: "" }), heads: [["Code", "code"], ["Project", "name"], "Habitat", ["Area (ha)", "area"], "Lifecycle", "Verification", "Credits", "Last monitoring", ["Updated", "updated"]],
         rows: r.projects.map((x) => [html`<a href="#/projects/${x.id}">${x.code}</a>`, html`<strong>${x.name}</strong><br><span class="small muted">${x.region} · ${x.organization_name}</span> ${prov(x.data_origin)}`, name("eco", x.ecosystem_type), num(x.area_hectares), badge("project", x.status), badge("verification", x.verification_status),
           x.credit_status === "ISSUED" ? html`${num(x.credits_issued, 0)} issued` : badge("creditStage", x.credit_status), fmtDate(x.last_monitoring_date), fmtDate(x.updated_at)]),
