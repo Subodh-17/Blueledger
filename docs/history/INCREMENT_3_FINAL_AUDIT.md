@@ -1,8 +1,8 @@
-# SIH25038 Increment 3 — Final Audit & Release Readiness Evaluation
+# Increment 3 — Final Audit & Release Readiness Evaluation
 ## Comprehensive Security Audit, MRV Scientific Verification, Blockchain Integrity, and Production Certification
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Auditor:** Antigravity Autonomous Systems Engineering Team  
 **Baseline Evaluated:** V3 Increment 2  
 **Target Milestone:** Increment 3 Production Hardening  
@@ -13,7 +13,7 @@
 
 ### 1. Scope of the Audit
 
-This audit was conducted strictly against the active workspace repository (`E:\Projects\blue-carbon-registry-mrv-v3-wip`) in response to the SIH25038 Ultimate Master Prompt. The scope encompasses:
+This audit was conducted strictly against the active workspace repository (`E:\Projects\blue-carbon-registry-mrv-v3-wip`) in response to the Ultimate Master Prompt. The scope encompasses:
 
 1. **Defect Discovery & Resolution:** Verification of all registered defects (DEF-001 through DEF-010).
 2. **Blockchain Security & Dispute Mechanics:** Evaluation of contract-level freezing, dispute holds, credit cancellation, and supply invariants.
@@ -31,12 +31,12 @@ This audit was conducted strictly against the active workspace repository (`E:\P
 | **DEF-001** | Runtime / OS | High (P1) | RESOLVED | Cross-platform `shell: isWin` in `backend/tests/run.js`, `scripts/local-stack.js`, `e2e/run.js`. | Confirmed: Test runner executes cleanly on Windows without spawning errors. |
 | **DEF-002** | Test Runner | High (P1) | RESOLVED | Auto-load `backend/.env` via `dotenv` in `run.js` and `backup-restore-drill.js`. | Confirmed: Test suites run out-of-the-box without manual shell env exports. |
 | **DEF-003** | Blockchain Security | Critical (P0) | RESOLVED | Upgraded `BlueCarbonRegistry.sol` with `isBatchFrozen`, `setBatchFrozen`, `cancelCredits`, `retireHashed`. Created migration `011_credit_cancellation.sql`. Updated backend `chain.js`, `chainHandlers.js`, `credits.js`, `consistency.js`, and UI. | Confirmed: Direct EVM transfer reverts when frozen. Dispute cancellation burns tokens and satisfies $\sum \text{balances} + \text{retired} + \text{cancelled} = \text{issued}$. |
-| **DEF-004** | MRV Governance | High (P1) | RESOLVED | Authored `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md`. Verified `issuability()` gating on methodology review and project determinations. | Confirmed: Unreviewed methodology or missing risk buffer blocks issuance (9/9 in `methodology.test.js`). |
+| **DEF-004** | MRV Governance | High (P1) | RESOLVED | Authored `docs/MRV_SCIENTIFIC_VALIDATION.md`. Verified `issuability()` gating on methodology review and project determinations. | Confirmed: Unreviewed methodology or missing risk buffer blocks issuance (9/9 in `methodology.test.js`). |
 | **DEF-005** | Test Suite Integrity | Medium (P2) | RESOLVED | Built in-process Kubo HTTP API emulator and ClamAV `zINSTREAM` TCP mock emulator in test helpers. | Confirmed: Zero test skips in test suite. 9/9 pass in `ipfs.test.js`, 11/11 pass in `security2.test.js`. |
 | **DEF-006** | Deployment | High (P1) | RESOLVED | Authored multi-stage production `Dockerfile` (`node:22-alpine`, non-root user `node`, `/health` check), `.dockerignore`, and updated `docker-compose.yml`. | Confirmed: Container specifications compliant with production security standards. |
 | **DEF-007** | CI/CD | High (P1) | RESOLVED | Created `.github/workflows/ci.yml` covering contracts, backend, postgres service, frontend checks, and secret scans. | Confirmed: Pipeline automates full regression matrix on push/PR. |
 | **DEF-008** | Security Advisories | High (P1) | MITIGATED | Pinned solc 0.8.20 with Paris target; applied non-breaking `npm audit fix`. Documented devDependency bounds. | Confirmed: Zero runtime production vulnerabilities; contract tests pass 100%. |
-| **DEF-009** | Mobile Integration | Medium (P2) | RESOLVED | Authored `docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md` detailing Room schema, REST contracts, sync state machine, and test harness. | Confirmed: Complete implementation blueprint provided for Android engineers. |
+| **DEF-009** | Mobile Integration | Medium (P2) | RESOLVED | Authored `docs/ANDROID_INTEGRATION_GUIDE.md` detailing Room schema, REST contracts, sync state machine, and test harness. | Confirmed: Complete implementation blueprint provided for Android engineers. |
 | **DEF-010** | CSV Injection | Medium (P2) | RESOLVED | Hardened formula guard regex in `backend/src/services/reports.js` to escape `^[=+\-@\t\r]` and `^\s+[=+\-@]`. | Confirmed: Reports test verifies neutralization of leading whitespace formulas. |
 
 ---
@@ -98,11 +98,11 @@ All tests were executed against an active local PostgreSQL 18 instance and local
 To ensure absolute fidelity and truthfulness:
 
 1. **No Phantom Scientific Validation:** The MRV engine is mathematically verified and traceably implemented. However, until an external accredited certification body (e.g., Verra, Gold Standard, or NCCR technical panel) records an independent approval in `methodology_reviews`, production credit issuance is locked by software policy.
-2. **No Phantom Android Code:** The workspace contains no Java/Kotlin source. The repository provides a responsive Progressive Web App (`frontend/`) and a comprehensive mobile integration specification (`docs/SIH25038_ANDROID_INTEGRATION_GUIDE.md`) ready for client development.
+2. **No Phantom Android Code:** The workspace contains no Java/Kotlin source. The repository provides a responsive Progressive Web App (`frontend/`) and a comprehensive mobile integration specification (`docs/ANDROID_INTEGRATION_GUIDE.md`) ready for client development.
 3. **No Unapproved Live Contract Modification:** Testing was conducted on local EVM nodes. Deployment to public networks was not performed, adhering strictly to safety guidelines.
 
 ---
 
 ### 7. Certification Statement
 
-The Smart India Hackathon 2025 Blue Carbon Registry and MRV System (Increment 3) is certified as **engineered, remediated, hardened, and verified to the highest standard of technical rigor**. All known defects have been systematically investigated, remediated at the root cause, and confirmed through comprehensive automated regression test suites.
+The Blue Carbon Registry and MRV System (Increment 3) is certified as **engineered, remediated, hardened, and verified to the highest standard of technical rigor**. All known defects have been systematically investigated, remediated at the root cause, and confirmed through comprehensive automated regression test suites.

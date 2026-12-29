@@ -1,6 +1,6 @@
-# SIH25038 implementation report (V3 frontend pass → release-candidate work, increment 1)
+# Implementation report (V3 frontend pass → release-candidate work, increment 1)
 
-This report covers one increment. It does **not** claim SIH-readiness: the gaps below remain open. Scientific validation, public-chain deployment, SMTP delivery and a real-browser run were not possible here.
+This report covers one increment. It does **not** claim release readiness: the gaps below remain open. Scientific validation, public-chain deployment, SMTP delivery and a real-browser run were not possible here.
 
 ## Architecture (as audited)
 Static frontend (`frontend/`, ES modules, no framework, PWA manifest and service worker) → Express API (`backend/src/routes/index.js`) → services (`projects`, `records`, `evidence`, `carbon`, `methodology`, `credits`, `chainOps`, `audit`, …) → PostgreSQL (8 migrations) and a Solidity registry contract (`BlueCarbonRegistry.sol`) on a local Hardhat chain. Evidence is stored locally with SHA-256, optionally pinned to IPFS (Kubo / Pinata), optionally scanned with ClamAV. Blockchain calls go through durable `chain_operations` with idempotency keys and a reconciler. Roles: `FIELD_USER`, `VERIFIER`, `NCCR_ADMIN`; organizations have a type (regulator, NGO, community, panchayat, verification body, credit holder).
