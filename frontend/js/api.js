@@ -29,7 +29,7 @@ function fail(res, data) {
   return Object.assign(new Error((data?.error || `Request failed (${res.status})`) + detail), { status: res.status, details: d, requestId: data?.requestId });
 }
 const ANSWER_LIMIT = 120000; // ms; longer than a sleeping server's start and a blockchain confirmation
-const WAKE_WAITS = [2000, 4000, 8000, 12000, 15000]; // ms; a sleeping server usually answers within a minute
+const WAKE_WAITS = [2000, 4000, 8000, 12000, 15000, 20000, 25000]; // ms, 86 s in all: a start took 47 s on 2026-12-29
 /** The host answers 502-504 itself while the server starts. The server's own errors are JSON. */
 const isWaking = (res) => [502, 503, 504].includes(res.status) && !(res.headers.get("content-type") || "").includes("json");
 async function request(method, path, body, extra) {
