@@ -206,6 +206,7 @@ These screens sit on tested API endpoints and are covered by GitHub Actions CI (
 | Administration → Runtime settings (administrator) | Bounded settings that change without a restart; each change needs a reason and is audited with its history. Secrets are never shown. | `GET /settings`, `PUT/DELETE /settings/:key`, `GET /settings/history` |
 | Administration → On-chain roles (administrator) | Lists verifier and registrar wallets, grants or revokes roles, proposes an administrator hand-over (the proposed wallet must accept from its own wallet; there is no accept screen). | `GET/POST /chain/roles`, `POST /chain/admin/propose` |
 | Account menu → Notifications | Notifications created with the events they describe; mark as read. Unread count is included in the bell badge. | `GET /notifications`, `POST /notifications/read` |
+| Sign-in → Create an account | Anyone can sign up as a field user. The account sees no project until an administrator adds it to an organization (Administration → Users and roles). The email address is not checked by a message. | `POST /auth/register` |
 | Sign-in → Forgot your password? | Requests a reset link (answered identically whether or not the account exists) and sets a new password from the emailed link; all sessions are revoked. | `POST /auth/forgot-password`, `POST /auth/reset-password` |
 
 Not yet built: evidence scan / IPFS / provenance detail views, an assessment screen that lists issuance blockers from the methodology rules, and the browser offline queue.

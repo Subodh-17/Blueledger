@@ -13,6 +13,7 @@ export async function page(ctx) {
   let at = 0; const bar = parts.map(([k, , v]) => { const w = Math.max(4, (v / issued) * 1000), r = `<rect class="${k}" x="${at}" width="${w}" height="28"/>`; at += w + 3; return r; }).join("");
   const seesQueue = ctx.can("VERIFIER", "NCCR_ADMIN");
   const body = html`
+    ${ctx.can("FIELD_USER") && !ctx.user.organization ? notice("info", html`<strong>Your account is ready.</strong> A registry administrator still has to add you to an organization. Until then no projects are shown here. You can already <a href="#/verify">check a record or credit batch</a>.`) : ""}
     ${o.provenance.illustrativeProjects > 0 ? notice("prov", html`<strong>Illustrative records.</strong> ${o.provenance.illustrativeProjects} of ${plural(o.provenance.totalProjects, "project")} here ${o.provenance.illustrativeProjects === 1 ? "is" : "are"} sample data: not collected in the field, and with no verification standing outside this system.`) : ""}
     ${o.chain.ready ? "" : notice("bad", html`<strong>Blockchain network not connected.</strong> ${o.chain.error}. Submissions are saved; anchoring, verification and issuance are stored and completed automatically once the connection returns.`)}
     <div class="grid g4">${kpi(c.projects, scopeOrg ? "Organization projects" : "Registered projects")}${kpi(n("SUBMITTED") + n("UNDER_REVIEW"), "Records awaiting review")}${scopeOrg ? "" : kpi(c.assessmentsAwaitingApproval ?? 0, "Assessments awaiting approval")}</div>
