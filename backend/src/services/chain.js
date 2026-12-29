@@ -39,11 +39,14 @@ class Mutex {
 }
 
 class ChainService {
-  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.deployment = null; this.sent = new Map(); }
+  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.deployment = null; this.canRead = false; this.failedCheck = null; this.sent = new Map(); this.unsettled = async () => []; }
 
   async init() {
     this.lastTry = Date.now();
+    let step = "SETTINGS"; // the check under way: named in status() when it fails
     try {
+      if (cfg.problem) throw new Error(cfg.problem);
+      step = "DEPLOYMENT_FILE";
       if (!cfg.deploymentFile) throw new Error("DEPLOYMENT_FILE is not configured for this environment.");
       if (!fs.existsSync(cfg.deploymentFile)) throw new Error(`Deployment file not found (${path.basename(cfg.deploymentFile)}). Deploy the contract first.`);
       let dep;
@@ -51,11 +54,13 @@ class ChainService {
       const address = cfg.contractAddress || dep.address;
       if (!ethers.isAddress(address || "")) throw new Error("Deployment file has no valid contract address");
       if (!Array.isArray(dep.abi)) throw new Error("Deployment file has no ABI");
+      step = "ABI";
       const names = new Set(dep.abi.filter((f) => f.type === "function").map((f) => f.name));
       const missing = REQUIRED_FUNCTIONS.filter((n) => !names.has(n));
       if (missing.length) throw new Error(`Deployment ABI is missing functions: ${missing.join(", ")}`);
 
       // Probe the chain ID with a bounded raw call first: ethers' own network detection retries forever when the node is unreachable.
+      step = "RPC";
       if (!cfg.rpcUrl) throw new Error("ETH_RPC_URL is not configured for this environment.");
       let probe;
       try {
@@ -64,6 +69,7 @@ class ChainService {
       } catch (e) { throw new Error(`RPC endpoint unreachable (${e.cause?.code || e.message})`); }
       const hex = (await probe.json()).result;
       if (!hex) throw new Error("RPC endpoint did not return a chain ID");
+      step = "CHAIN_ID";
       this.chainId = Number(BigInt(hex));
       const network = ethers.Network.from(this.chainId);
       const req = new ethers.FetchRequest(cfg.rpcUrl); req.timeout = appCfg.rpcTimeoutMs;
@@ -80,11 +86,14 @@ class ChainService {
       if (cfg.expectedChainId && this.chainId !== cfg.expectedChainId) throw new Error(`Chain ID ${this.chainId} does not match EXPECTED_CHAIN_ID ${cfg.expectedChainId}`);
       if (dep.chainId != null && Number(dep.chainId) !== this.chainId)
         throw new Error(`Chain ID mismatch: deployment was made on chain ${dep.chainId} but the RPC endpoint reports chain ${this.chainId}`);
+      step = "CONTRACT_CODE";
       if ((await this.provider.getCode(address)) === "0x") throw new Error(`No contract code at ${address} on chain ${this.chainId}`);
       if (dep.codeHash && ethers.keccak256(await this.provider.getCode(address)) !== dep.codeHash) throw new Error(`The bytecode at ${address} does not match the deployment file (code hash mismatch)`);
       this.address = address; this.abi = dep.abi; this.deployBlock = dep.deployBlock || 0; this.deployment = { network: dep.network, deployedAt: dep.deployedAt, admin: dep.admin, codeHashVerified: !!dep.codeHash };
       this.readContract = new ethers.Contract(address, dep.abi, this.provider);
+      this.adminAddress = await this.readContract.admin();
 
+      step = "SIGNING_KEYS"; // everything before this is enough to read the chain
       this.accounts = [];
       if (cfg.mode === "local") {
         this.accounts = await this.provider.listAccounts();
@@ -94,28 +103,29 @@ class ChainService {
         const mk = (k, n) => { if (!k) throw new Error(`${n} is required when CHAIN_MODE=keys`); return new ethers.Wallet(k, this.provider); };
         this.roles = { admin: mk(cfg.adminKey, "CHAIN_ADMIN_PRIVATE_KEY"), verifier: mk(cfg.verifierKey, "CHAIN_VERIFIER_PRIVATE_KEY"), registrar: mk(cfg.registrarKey, "CHAIN_REGISTRAR_PRIVATE_KEY") };
       }
-      this.adminAddress = await this.readContract.admin();
       const signerAdmin = await this.roles.admin.getAddress();
       if (signerAdmin.toLowerCase() !== this.adminAddress.toLowerCase()) throw new Error("The configured administrator signing account is not the contract administrator");
-      this.ready = true; this.error = null;
-    } catch (e) { this.ready = false; this.error = e.message; }
+      this.ready = this.canRead = true; this.error = this.failedCheck = null;
+    } catch (e) { this.ready = false; this.canRead = step === "SIGNING_KEYS"; this.error = e.message; this.failedCheck = step; }
     return this.status();
   }
 
-  async ensure() {
-    if (this.ready) return;
+  /** Reading needs the verified contract only; sending also needs the signing accounts. */
+  async ensure({ write = false } = {}) {
+    const usable = () => this.ready || (this.canRead && !write);
+    if (usable()) return;
     if (Date.now() - this.lastTry > 3000) await this.init();
-    if (!this.ready) throw new HttpError(503, `Blockchain network not connected: ${this.error}`);
+    if (!usable()) throw new HttpError(503, `Blockchain network not connected: ${this.error}`);
   }
 
   async status() {
-    const base = { ready: this.ready, connection: this.ready ? "CONNECTED" : "NOT_CONNECTED", error: this.error, mode: cfg.mode, rpcEndpoint: redact(cfg.rpcUrl) };
-    if (!this.ready) return base;
+    const base = { ready: this.ready, connection: this.ready ? "CONNECTED" : "NOT_CONNECTED", canRead: this.canRead, canWrite: this.ready, failedCheck: this.failedCheck, error: this.error, mode: cfg.mode, rpcEndpoint: redact(cfg.rpcUrl) };
+    if (!this.canRead) return base;
     try {
       return { ...base, chainId: this.chainId, contractAddress: this.address, blockNumber: await this.provider.getBlockNumber(), admin: this.adminAddress,
         tokenName: await this.readContract.name(), tokenSymbol: await this.readContract.symbol(), totalIssued: Number(await this.readContract.totalIssued()),
         totalRetired: Number(await this.readContract.totalRetired()), deployment: this.deployment };
-    } catch (e) { this.ready = false; this.error = e.message; return { ...base, ready: false, connection: "NOT_CONNECTED", error: e.message }; }
+    } catch (e) { this.ready = this.canRead = false; this.error = e.message; this.failedCheck = "RPC"; return { ...base, ready: false, canRead: false, canWrite: false, failedCheck: "RPC", connection: "NOT_CONNECTED", error: e.message }; }
   }
 
   signerFor(role, wallet) {
@@ -129,7 +139,7 @@ class ChainService {
 
   /** Send a transaction. Resolves as soon as the network accepted it (transaction hash known); call wait() for the receipt. */
   async submit(role, wallet, method, args) {
-    await this.ensure();
+    await this.ensure({ write: true });
     return this.mutex.run(async () => {
       const signer = this.signerFor(role, wallet);
       try {
@@ -157,17 +167,22 @@ class ChainService {
   }
 
   /**
-   * The node's pending count, moved past our own accepted transactions that this node does not count yet (load-balanced
-   * providers lag). A number whose transaction the network does not know is used again: two transactions with one number can
-   * never both be mined, while a skipped number stalls every later one.
+   * The node's pending count, moved past our own transactions that this node does not count yet (load-balanced providers lag).
+   * A transaction with an unknown outcome may still arrive, so its number is neither used again (that could replace it) nor
+   * skipped (that would stall every later one): the same signed bytes are sent again, and until the network has them nothing new
+   * is sent. Only after dropGraceMs, when its operation is also sent again, is the number used for something else; from then on
+   * at most one of the two can be mined.
    */
   async nextNonce(from) {
     let nonce = await this.provider.getTransactionCount(from, "pending");
-    const sent = this.sent.get(from);
-    for (const n of sent?.keys() || []) if (n < nonce) sent.delete(n);
-    for (let t; (t = sent?.get(nonce)); nonce++) {
-      const waiting = t.accepted && Date.now() - t.at < cfg.dropGraceMs;
-      if (!waiting && (await this.receiptFor(t.hash)).status === "UNKNOWN") break;
+    const sent = new Map((await this.unsettled(from)).map((t) => [t.nonce, t])); // what an earlier process left open
+    for (const [n, t] of this.sent.get(from) || []) if (n < nonce) this.sent.get(from).delete(n); else sent.set(n, t);
+    for (let t; (t = sent.get(nonce)); nonce++) {
+      if ((await this.receiptFor(t.hash)).status !== "UNKNOWN") continue;
+      if (Date.now() - t.at >= cfg.dropGraceMs) break;
+      if (t.accepted) continue;
+      if (t.raw && (await this.provider.broadcastTransaction(t.raw).catch(() => null))) { t.accepted = true; continue; }
+      throw new ChainError("It is not known whether an earlier transaction of this account arrived; nothing new is sent until that is settled");
     }
     return nonce;
   }
@@ -178,7 +193,7 @@ class ChainService {
    * is settled from the chain later (chainOps.js), never by sending something new now.
    */
   async broadcast({ raw, hash, from, nonce }) {
-    const note = (accepted) => { if (!this.sent.has(from)) this.sent.set(from, new Map()); this.sent.get(from).set(nonce, { hash, accepted, at: Date.now() }); };
+    const note = (accepted) => { if (!this.sent.has(from)) this.sent.set(from, new Map()); this.sent.get(from).set(nonce, { hash, raw, accepted, at: Date.now() }); };
     for (const first of [true, false]) {
       let tx;
       try { tx = await this.provider.broadcastTransaction(raw); } catch (e) {
@@ -329,7 +344,7 @@ class ChainService {
   proposeAdmin(account) { return this.submit("admin", null, "proposeAdmin", [account]); }
   /** Current on-chain role holders, reconstructed from RoleChanged events and candidate wallets, confirmed live against the contract. */
   async roleHolders(extraCandidates = []) {
-    await this.ensure();
+    await this.ensure({ write: true }); // names the service registrar account
     try {
       const seen = new Map();
       const evs = await this.readContract.queryFilter(this.readContract.filters.RoleChanged(), 0).catch(() => []);

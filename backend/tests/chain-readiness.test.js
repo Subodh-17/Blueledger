@@ -257,3 +257,30 @@ test("healthy configuration passes full codeHash, signer, and status validation"
     r2();
   }
 });
+
+test("a mistyped chain setting keeps the chain off instead of switching its check off", async () => {
+  for (const [name, value] of [["CHAIN_CONFIRMATIONS", "six"], ["TX_DROP_GRACE_MS", "2m"], ["EXPECTED_CHAIN_ID", "sepolia"], ["RPC_TIMEOUT_MS", "0"], ["CHAIN_MODE", "key"]]) {
+    const { cfg, svc, restore } = loadFresh({ ETH_RPC_URL: "http://127.0.0.1:1", [name]: value });
+    try {
+      const st = await svc.init();
+      assert.deepEqual([st.ready, st.canRead, st.canWrite, st.failedCheck], [false, false, false, "SETTINGS"], name);
+      assert.match(st.error, new RegExp(`^${name} must be`));
+      assert.ok(cfg.chain.confirmations >= 1 && cfg.chain.dropGraceMs >= 0, "never NaN");
+    } finally { restore(); }
+  }
+});
+
+test("status names the check that failed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bl-chain-"));
+  const origFetch = global.fetch, chainIs = (id) => { global.fetch = async () => ({ ok: true, json: async () => ({ result: id }) }); };
+  const failed = async (overrides) => { const { svc, restore } = loadFresh({ ...prodBase, ETH_RPC_URL: "https://rpc.example.test/", ...overrides }); try { return (await svc.init()).failedCheck; } finally { restore(); } };
+  try {
+    const good = writeDeployment(dir);
+    assert.equal(await failed({ DEPLOYMENT_FILE: undefined }), "DEPLOYMENT_FILE");
+    global.fetch = async () => { throw new Error("ECONNREFUSED"); };
+    assert.equal(await failed({ DEPLOYMENT_FILE: good }), "RPC");
+    chainIs("0x1");
+    assert.equal(await failed({ DEPLOYMENT_FILE: good }), "CHAIN_ID");
+    assert.equal(await failed({ DEPLOYMENT_FILE: writeDeployment(dir, { abi: [] }) }), "ABI");
+  } finally { global.fetch = origFetch; fs.rmSync(dir, { recursive: true, force: true }); }
+});

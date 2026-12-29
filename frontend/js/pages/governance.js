@@ -1,6 +1,7 @@
 // Governance screens backed by the registry API: methodology review, runtime settings, on-chain role administration,
 // notifications, and project determinations. Every action calls the server, which enforces roles and separation of duties;
 // nothing here changes a status without a successful API response.
+import { postIdempotent } from "../api.js";
 import { html, raw, badge, name, fmtTime, fmtDate, table, pager, empty, notice, opts, field, formData, hash, withQuery } from "../util.js";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -128,14 +129,14 @@ export async function roles(ctx) {
     const c = await ctx.confirm({ title: `Grant the on-chain ${d.role} role?`, body: html`<p>The registry administrator account signs a transaction on the smart contract granting the ${d.role} role to <code>${d.account}</code>. The role controls what that wallet can do on-chain.</p>`, confirmLabel: "Grant role" });
     if (!c.ok) return;
     let out;
-    try { out = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/chain/roles", { account: d.account.trim(), role: d.role, granted: true })); }
+    try { out = await postIdempotent(ctx, "chain-role", "/chain/roles", { account: d.account.trim(), role: d.role, granted: true }, f.querySelector("button[type=submit]")); if (!out) return; }
     catch (e) { fieldErrors(f, e.details, { account: "rg-account", role: "rg-role" }); return; }
     ctx.toast(`Role granted${out.tx ? ` (transaction ${shortTx(out.tx)})` : ""}`); ctx.refresh();
   });
   ctx.on("role-revoke", async (b) => {
     const c = await ctx.confirm({ title: `Revoke the on-chain ${b.dataset.role} role?`, body: html`<p>The registry administrator account signs a transaction revoking the ${b.dataset.role} role for <code>${b.dataset.account}</code>. That wallet can no longer perform ${b.dataset.role} actions on the smart contract.</p>`, confirmLabel: "Revoke role", danger: true });
     if (!c.ok) return;
-    const out = await ctx.run(b, () => ctx.api.post("/chain/roles", { account: b.dataset.account, role: b.dataset.role, granted: false }));
+    const out = await postIdempotent(ctx, "chain-role", "/chain/roles", { account: b.dataset.account, role: b.dataset.role, granted: false }, b); if (!out) return;
     ctx.toast(`Role revoked${out.tx ? ` (transaction ${shortTx(out.tx)})` : ""}`); ctx.refresh();
   });
   ctx.form("admin-propose", async (f) => {
@@ -143,7 +144,7 @@ export async function roles(ctx) {
     const c = await ctx.confirm({ title: "Propose a new registry administrator?", body: html`<p>This proposes <code>${d.account}</code> as the next registry administrator. Control does not change until that account accepts from its own wallet. Until then the current administrator keeps full control.</p><p>Double-check the address: a hand-over to an account nobody controls can never be completed.</p>`, confirmLabel: "Propose hand-over", danger: true });
     if (!c.ok) return;
     let out;
-    try { out = await ctx.run(f.querySelector("button[type=submit]"), () => ctx.api.post("/chain/admin/propose", { account: d.account.trim() })); }
+    try { out = await postIdempotent(ctx, "admin-propose", "/chain/admin/propose", { account: d.account.trim() }, f.querySelector("button[type=submit]")); if (!out) return; }
     catch (e) { fieldErrors(f, e.details, { account: "ap-account" }); return; }
     ctx.toast(`Hand-over proposed${out.tx ? ` (transaction ${shortTx(out.tx)})` : ""}`); ctx.refresh();
   });

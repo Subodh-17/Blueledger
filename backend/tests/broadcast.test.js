@@ -44,16 +44,62 @@ test("a send that was lost is repeated with the same signed bytes", async () => 
   assert.equal(await roleEvents(env.accounts[9]), 1);
 });
 
-test("still unknown: the caller gets the hash, nothing is claimed, and the number is used again", async () => {
-  const before = await nonce();
-  stub("broadcastTransaction", () => () => Promise.reject(hangUp()));
+test("still unknown: the caller gets the hash, and nothing else is sent until the same bytes got through", async () => {
+  const before = await nonce(), raws = [];
+  stub("broadcastTransaction", () => (raw) => { raws.push(raw); return Promise.reject(hangUp()); });
   const lost = await chain.setRegistrar(env.accounts[10], true);
   assert.equal(lost.nonce, before);
   await assert.rejects(lost.wait(), (e) => e.unknown && e.timeout && !e.permanent && e.txHash === lost.hash);
+  await assert.rejects(chain.setRegistrar(env.accounts[11], true), (e) => e.notSent && !e.permanent && /nothing new is sent/.test(e.message));
+  assert.equal(new Set(raws).size, 1, "another transaction with this number could replace the first one");
   delete chain.provider.broadcastTransaction;
   const next = await chain.setRegistrar(env.accounts[11], true); await next.wait();
-  assert.equal(next.nonce, before, "a skipped number would stall every later transaction");
+  assert.equal(next.nonce, before + 1);
+  assert.equal((await chain.receiptFor(lost.hash)).status, "CONFIRMED");
+});
+
+test("an unknown transaction that arrives late keeps its number", async () => {
+  const before = await nonce(); let raw;
+  stub("broadcastTransaction", () => (r) => { raw = r; return Promise.reject(hangUp()); });
+  const late = await chain.setRegistrar(env.accounts[10], false);
+  delete chain.provider.broadcastTransaction;
+  await rpc("evm_setAutomine", false);
+  await env.provider.send("eth_sendRawTransaction", [raw]); // another node had it all along
+  stub("getTransactionCount", () => async () => before); // and this one still does not count it
+  const next = await chain.setRegistrar(env.accounts[11], false);
+  assert.equal(next.nonce, before + 1);
+  await rpc("evm_mine");
+  assert.deepEqual([(await chain.receiptFor(late.hash)).status, (await chain.receiptFor(next.hash)).status], ["CONFIRMED", "CONFIRMED"]);
+});
+
+test("a transaction that never arrived gives its number back after the waiting time, and can then never be mined", async () => {
+  const before = await nonce(), grace = cfg.chain.dropGraceMs; let raw;
+  stub("broadcastTransaction", () => (r) => { raw = r; return Promise.reject(hangUp()); });
+  const lost = await chain.setRegistrar(env.accounts[10], true);
+  delete chain.provider.broadcastTransaction;
+  try {
+    cfg.chain.dropGraceMs = 0;
+    const next = await chain.setRegistrar(env.accounts[11], true); await next.wait();
+    assert.equal(next.nonce, before, "a skipped number would stall every later transaction");
+  } finally { cfg.chain.dropGraceMs = grace; }
+  await assert.rejects(env.provider.send("eth_sendRawTransaction", [raw]), /nonce/i);
   assert.equal((await chain.receiptFor(lost.hash)).status, "UNKNOWN");
+});
+
+test("a restart does not forget a transaction with an unknown outcome", async () => {
+  const before = await nonce(), account = env.accounts[16], key = "role:restart", actor = { id: env.users.admin }; let raw;
+  const run = () => ops.run("ROLE_CHANGE", key, { userId: null, account, role: "registrar", granted: true }, { actor });
+  stub("broadcastTransaction", () => (r) => { raw = r; return Promise.reject(hangUp()); });
+  await assert.rejects(run(), (e) => e.status === 503);
+  delete chain.provider.broadcastTransaction;
+  chain.sent.clear(); // a new process knows only what the database holds
+  await assert.rejects(chain.setRegistrar(env.accounts[15], true), (e) => e.notSent && /nothing new is sent/.test(e.message));
+  assert.equal(await nonce(), before);
+  await env.provider.send("eth_sendRawTransaction", [raw]);
+  await ops.reconcile({ minAgeMs: 0 });
+  assert.deepEqual((await db.query("SELECT status FROM chain_operations WHERE idempotency_key=$1", [key])).rows, [{ status: "COMPLETED" }]);
+  assert.equal(await roleEvents(account), 1);
+  assert.equal((await chain.setRegistrar(env.accounts[15], true)).nonce, before + 1);
 });
 
 test("a node that lags behind does not make the next transaction reuse the number of an accepted one", async () => {
@@ -127,4 +173,34 @@ test("proposing an administrator survives an unknown broadcast and is not sent t
   assert.deepEqual(op, [{ status: "COMPLETED" }]);
   assert.equal((await chain.findEvents("AdminProposed", null, account)).length, 1);
   assert.equal((await db.query("SELECT COUNT(*)::int n FROM audit_logs WHERE action='ADMIN_HANDOVER_PROPOSED'")).rows[0].n, 1);
+});
+
+test("a repeated request to change on-chain control is the same request, not a second transaction", async () => {
+  const post = async (path, body, key) => { const r = await fetch(env.base + path, { method: "POST", headers: { authorization: `Bearer ${env.tokens.admin}`, "content-type": "application/json", ...(key && { "idempotency-key": key }) }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const account = env.accounts[19], other = env.accounts[14], proposals = async (a) => (await chain.findEvents("AdminProposed", null, a)).length;
+  const path = "/api/chain/admin/propose", before = await nonce();
+  assert.equal((await post(path, { account })).status, 400, "without a key a repeat cannot be recognised");
+  const both = (await Promise.all([post(path, { account }, "propose-0001"), post(path, { account }, "propose-0001")])).map((r) => r.status).sort();
+  assert.ok(both[0] === 200 && [200, 409].includes(both[1]), both.join());
+  const again = await post(path, { account }, "propose-0001");
+  assert.equal(again.status, 200); assert.match(again.body.tx, /^0x/);
+  assert.deepEqual([await proposals(account), await nonce() - before], [1, 1]);
+  assert.equal((await post(path, { account: other }, "propose-0001")).status, 409, "one key, two different requests");
+  assert.equal((await post(path, { account: other }, "propose-0002")).status, 200);
+  assert.equal((await post(path, { account }, "propose-0003")).status, 200, "a new request may propose the first account again");
+  assert.equal(await proposals(account), 2);
+  const role = { account, role: "registrar", granted: true }, roles = await roleEvents(account);
+  for (let i = 0; i < 2; i++) assert.equal((await post("/api/chain/roles", role, "grant-0001")).status, 200);
+  assert.equal(await roleEvents(account) - roles, 1);
+});
+
+test("without signing keys the chain can be read but not written", async () => {
+  const svc = new chain.ChainService(), mode = cfg.chain.mode;
+  try {
+    cfg.chain.mode = "keys";
+    const st = await svc.init();
+    assert.deepEqual([st.ready, st.canRead, st.canWrite, st.failedCheck], [false, true, false, "SIGNING_KEYS"]);
+    assert.equal((await svc.rolesOf(env.accounts[0])).admin, true);
+    await assert.rejects(svc.setRegistrar(env.accounts[9], true), (e) => e.status === 503 && /CHAIN_ADMIN_PRIVATE_KEY/.test(e.message));
+  } finally { cfg.chain.mode = mode; svc.provider?.destroy(); }
 });

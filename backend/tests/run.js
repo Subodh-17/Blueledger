@@ -42,7 +42,8 @@ async function waitRpc() {
 (async () => {
   if (!env.DB_PASSWORD) { console.error("Set DB_PASSWORD (and optionally DB_HOST/DB_USER) to run the tests."); process.exit(2); }
   const argsOnly = process.argv.slice(2);
-  const node = spawn("npx", ["hardhat", "node", "--port", PORT], { cwd: path.join(ROOT, "blockchain"), env, stdio: "ignore", shell: isWin });
+  // Started without npx and a shell: on Windows, stopping those leaves the server itself running for the next test run to collide with.
+  const node = spawn(process.execPath, [path.join(ROOT, "blockchain", "node_modules", "hardhat", "internal", "cli", "bootstrap.js"), "node", "--port", PORT], { cwd: path.join(ROOT, "blockchain"), env, stdio: "ignore" });
   let code = 1;
   try {
     await waitRpc();
