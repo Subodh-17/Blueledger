@@ -20,7 +20,20 @@ const evidenceEncryption = (env.EVIDENCE_ENCRYPTION || (isProd ? "unset" : "off"
 if (isProd && evidenceEncryption === "off") console.warn("[config] EVIDENCE_ENCRYPTION=off in production: evidence files are stored unencrypted");
 if (isProd && jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters in production");
 
-module.exports = {
+// A mistyped number would become NaN, and every comparison with NaN is false: no confirmations required, no waiting time, no
+// chain ID check. Such a value keeps the blockchain switched off (chain.problem) instead of weakening it.
+const badSettings = [];
+const whole = (name, fallback, min = 0) => {
+  const text = (env[name] || "").trim(), n = Number(text);
+  if (!text) return fallback;
+  if (Number.isSafeInteger(n) && n >= min) return n;
+  badSettings.push(`${name} must be a whole number of at least ${min}`);
+  return fallback;
+};
+const chainMode = env.CHAIN_MODE || "local";
+if (!["local", "keys"].includes(chainMode)) badSettings.push("CHAIN_MODE must be 'local' or 'keys'");
+
+const config = {
   isProd,
   port: Number(env.PORT || 3001),
   jwtSecret,
@@ -31,13 +44,13 @@ module.exports = {
     rpcUrl: env.ETH_RPC_URL || (isProd ? null : "http://127.0.0.1:8545"),
     // "local": use the unlocked accounts of a local Hardhat/Anvil node (development only)
     // "keys":  use CHAIN_*_PRIVATE_KEY service keys from the environment
-    mode: env.CHAIN_MODE || "local",
+    mode: chainMode,
     deploymentFile: env.DEPLOYMENT_FILE || (isProd ? null : path.join(__dirname, "..", "..", "blockchain", "deployments", "localhost.json")),
     contractAddress: env.CONTRACT_ADDRESS || null,
-    expectedChainId: env.EXPECTED_CHAIN_ID ? Number(env.EXPECTED_CHAIN_ID) : null,   // REQUIRED in production
+    expectedChainId: whole("EXPECTED_CHAIN_ID", null, 1),   // REQUIRED in production
     allowLocalChain: env.ALLOW_LOCAL_CHAIN === "1",
-    confirmations: Math.max(1, Number(env.CHAIN_CONFIRMATIONS || 1)),
-    dropGraceMs: Number(env.TX_DROP_GRACE_MS || 120000),
+    confirmations: Math.max(1, whole("CHAIN_CONFIRMATIONS", 1)),
+    dropGraceMs: whole("TX_DROP_GRACE_MS", 120000),
     adminKey: env.CHAIN_ADMIN_PRIVATE_KEY,
     verifierKey: env.CHAIN_VERIFIER_PRIVATE_KEY,
     registrarKey: env.CHAIN_REGISTRAR_PRIVATE_KEY,
@@ -66,8 +79,10 @@ module.exports = {
   orgQuotaBytes: Number(env.EVIDENCE_ORG_QUOTA_MB || 2048) * 1024 * 1024,
   inspectMaxBytes: Number(env.INSPECT_MAX_MB || 10) * 1024 * 1024,
   alertBacklogSeconds: Number(env.ALERT_BACKLOG_SECONDS || 900),
-  rpcTimeoutMs: Number(env.RPC_TIMEOUT_MS || 10000),
-  txConfirmTimeoutMs: Number(env.TX_CONFIRM_TIMEOUT_MS || 60000),
+  rpcTimeoutMs: whole("RPC_TIMEOUT_MS", 10000, 1),
+  txConfirmTimeoutMs: whole("TX_CONFIRM_TIMEOUT_MS", 60000, 1),
   reconcileIntervalMs: Number(env.RECONCILE_INTERVAL_MS || 30000),
   rateLimit: { windowMs: 60000, max: Number(env.RATE_LIMIT_MAX || 600), authMax: Number(env.RATE_LIMIT_AUTH_MAX || 30), uploadMax: Number(env.RATE_LIMIT_UPLOAD_MAX || 60), publicMax: Number(env.RATE_LIMIT_PUBLIC_MAX || 60) },
 };
+config.chain.problem = badSettings.join("; ") || null;
+module.exports = config;

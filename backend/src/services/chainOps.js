@@ -39,6 +39,13 @@ function fault(point) {
   if (f && f.point === point && f.times > 0) { f.times--; throw new SimulatedCrash(point); }
 }
 
+// After a restart the chain client no longer knows what it sent. The stored hashes and numbers do.
+chain.unsettled = async (from) => (await db.query(
+  `SELECT e.detail->>'txHash' AS hash, (e.detail->>'nonce')::int AS nonce, e.at FROM chain_operation_events e JOIN chain_operations o ON o.id=e.op_id
+   WHERE e.event IN ('SUBMITTED','SUBMITTED_STALE') AND o.status <> 'COMPLETED' AND lower(e.detail->>'from')=lower($1) AND e.detail->>'nonce' IS NOT NULL ORDER BY e.id`,
+  [from]
+)).rows.map((r) => ({ ...r, at: r.at.getTime(), accepted: false }));
+
 const LOCK_SECONDS = 120;
 const same = (a, b) => canonical(a) === canonical(b);
 const isFinancialOp = (type, curOpRef, argOpRef) =>

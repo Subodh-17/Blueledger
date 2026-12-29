@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { spawnSync } = require("node:child_process");
 const clamd = require("./helpers/clamd");
 const { setup, projectBody, recordBody, uniquePng, PASSWORD } = require("./helpers");
 const cfg = require("../src/config");
@@ -124,7 +125,6 @@ test("a missing or damaged encryption setting refuses uploads, stores nothing, a
 });
 
 test("in production encryption is off only when that is written out", () => {
-  const { spawnSync } = require("node:child_process");
   const mode = (value) => { const e = { ...process.env, NODE_ENV: "production", JWT_SECRET: "x".repeat(48), EVIDENCE_ENCRYPTION: value };
     return spawnSync(process.execPath, ["-p", "require('./src/config').encryption.mode"], { cwd: path.join(__dirname, ".."), env: e, encoding: "utf8" }).stdout.trim(); };
   assert.deepEqual([mode(""), mode("OFF"), mode("required")], ["unset", "off", "required"]);
@@ -142,6 +142,16 @@ test("key rotation re-wraps data keys without rewriting files; a missing key fai
   const keep = cfg.encryption.current; cfg.encryption.current = cryptoSvc.generateKey("k9");
   assert.equal((await fetch(`${env.base}/api/evidence/${S.encId}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } })).status, 503, "without the right key the file is not served");
   cfg.encryption.current = keep;
+  const k3 = cryptoSvc.generateKey("k3"), secret = (k) => k.split(":")[1];
+  const tool = (command, current, previous) => { const r = spawnSync(process.execPath, [path.join(__dirname, "..", "..", "database", "evidence-keys.js"), command],
+    { env: { ...process.env, EVIDENCE_ENCRYPTION: "required", EVIDENCE_KEK_CURRENT: current, EVIDENCE_KEK_PREVIOUS: previous }, encoding: "utf8" });
+    assert.ok(![k3, keep].some((k) => (r.stdout + r.stderr).includes(secret(k))), "keys are never printed"); return r; };
+  assert.equal(tool("rotate", k3, "").status, 1, "the old key is missing: refused, and the files keep it");
+  assert.match(tool("status", k3, keep).stdout, /k2: [1-9]/);
+  const rotated = tool("rotate", k3, keep);
+  assert.equal(rotated.status, 0, rotated.stderr); assert.match(rotated.stdout, /failed 0/); assert.match(rotated.stdout, /^k3: [1-9]/m); assert.doesNotMatch(rotated.stdout, /^k2:/m);
+  Object.assign(cfg.encryption, { mode: "off", current: k3 }); // new files unencrypted: the encrypted one must stay readable
+  assert.equal((await fetch(`${env.base}/api/evidence/${S.encId}/file`, { headers: { authorization: `Bearer ${env.tokens.fieldA}` } })).status, 200);
   cfg.encryption.mode = "off"; cfg.encryption.current = undefined;
   const plainUpload = await up(png());
   assert.equal((await db.query("SELECT encrypted FROM evidence WHERE id=$1", [plainUpload.body.evidence.id])).rows[0].encrypted, false);
