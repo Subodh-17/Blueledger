@@ -35,6 +35,7 @@ Setting `EVIDENCE_ENCRYPTION=off` later stores new files unencrypted; encrypted 
 
 ## Blockchain settings
 `GET /api/chain/status` says whether the chain can be read (`canRead`) and written (`canWrite`), and which check failed: `SETTINGS`, `DEPLOYMENT_FILE`, `ABI`, `RPC`, `CHAIN_ID`, `CONTRACT_CODE` or `SIGNING_KEYS`. A number that cannot be read (for example `CHAIN_CONFIRMATIONS=six`) keeps the chain switched off.
+The contract's events are read from its deployment block in one request, so the provider behind `ETH_RPC_URL` must answer `eth_getLogs` over a long block range. Many free addresses refuse that. On a host without a persistent disk, load the deployment file as a secret file and give `DEPLOYMENT_FILE` its full path. Credits on a test network such as Sepolia have no value.
 When the outcome of a transaction is unknown, the account sends nothing new until that transaction is found or `TX_DROP_GRACE_MS` has passed. Changing on-chain roles or proposing an administrator needs an `Idempotency-Key` header, like credit movements.
 
 ## Upgrading
