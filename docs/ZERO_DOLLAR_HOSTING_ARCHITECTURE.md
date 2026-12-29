@@ -21,6 +21,6 @@ The website does not call the Render API yet. That change is prepared on the bra
 1. Create the PostgreSQL database. Use its connection string with TLS as `DATABASE_URL`, set in the Render dashboard, never in Git.
 2. Create the Render service from `render.yaml`. Values marked `sync: false` are asked for in the dashboard. Auto-deploy is off.
 3. Apply the migrations with `npm run db:migrate`, or let the server do it with `AUTO_MIGRATE=1`.
-4. For anchoring and credits: deploy the contract to a test network, then set `ETH_RPC_URL`, `EXPECTED_CHAIN_ID`, `CONTRACT_ADDRESS` and the three signing keys. Production refuses the built-in local chain.
+4. For anchoring and credits: deploy the contract to a test network, then set `CHAIN_MODE=keys`, `DEPLOYMENT_FILE`, `ETH_RPC_URL`, `EXPECTED_CHAIN_ID`, `CONTRACT_ADDRESS` and the three signing keys. Production refuses the built-in local chain.
 5. Set `CORS_ORIGINS` to the exact address of the website.
 6. Check `/health` and `/api/chain/status`, then create the first administrator (see [OPERATIONS.md](OPERATIONS.md)).
