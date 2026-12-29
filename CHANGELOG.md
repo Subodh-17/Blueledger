@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Added: a sign-up page for the existing `POST /auth/register`. New accounts see no project until an administrator adds them to an organization, and the overview says so.
 - Fixed: a transaction with an unknown outcome could lose its number to the next one, also after a restart. The same signed bytes are now sent again, and nothing new is sent until it is found or the waiting time has passed.
 - Changed: changing on-chain roles and proposing an administrator need an `Idempotency-Key`, so a repeated request is not a second transaction.
 - Fixed: a mistyped chain setting (`CHAIN_CONFIRMATIONS=six`) switched its check off. It now keeps the chain off, and the status names the check that failed. Without signing keys the chain can still be read.
