@@ -284,3 +284,29 @@ test("status names the check that failed", async () => {
     assert.equal(await failed({ DEPLOYMENT_FILE: writeDeployment(dir, { abi: [] }) }), "ABI");
   } finally { global.fetch = origFetch; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a provider that starts refusing requests does not put its access key into the public status", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bcmrv-key-"));
+  let refuse = false;
+  const server = require("node:http").createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => { body += d; }).on("end", () => {
+      if (refuse) { res.writeHead(402); return res.end("daily limit reached"); }
+      const reply = ({ id, method }) => ({ jsonrpc: "2.0", id, result: method === "eth_chainId" ? "0xaa36a7" : method === "eth_getCode" ? "0x6001" : ethers.ZeroHash });
+      const q = JSON.parse(body); res.end(JSON.stringify(Array.isArray(q) ? q.map(reply) : reply(q)));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const read = (name, type) => ({ type: "function", name, inputs: [], outputs: [{ type }], stateMutability: "view" });
+  const abi = [read("admin", "address"), ...["name", "symbol", "totalIssued", "totalRetired"].map((n) => read(n, "uint256")),
+    ...REQUIRED_FUNCTIONS.filter((n) => n !== "admin").map((name) => ({ type: "function", name, inputs: [], outputs: [] }))];
+  const { svc, restore } = loadFresh({ ...prodBase, ETH_RPC_URL: `http://127.0.0.1:${server.address().port}/v3/SECRETKEY123`, DEPLOYMENT_FILE: writeDeployment(dir, { abi }) });
+  try {
+    await svc.init(); assert.equal(svc.canRead, true, svc.error);
+    refuse = true;
+    const status = await svc.status();
+    assert.equal(status.failedCheck, "RPC"); assert.match(status.error, /402/);
+    assert.doesNotMatch(JSON.stringify(status), /SECRETKEY123/);
+    await assert.rejects(svc.nonceOf(ethers.ZeroAddress), (e) => !/SECRETKEY123/.test(e.message));
+  } finally { restore(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

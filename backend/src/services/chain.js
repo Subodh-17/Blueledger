@@ -23,8 +23,10 @@ const REQUIRED_FUNCTIONS = ["admin", "registerProject", "anchorRecord", "reancho
 class ChainError extends Error {
   constructor(message, { permanent = false, timeout = false, unknown = false } = {}) { super(message); this.permanent = permanent; this.timeout = timeout; this.unknown = unknown; }
 }
+/** A provider's address contains its access key, and the long form of an ethers error quotes that address. */
+const publicMessage = (e) => { const m = String(e.shortMessage || e.message || ""); return cfg.rpcUrl ? m.replaceAll(cfg.rpcUrl, redact(cfg.rpcUrl)) : m; };
 function classify(e) {
-  const reason = e.reason || e.revert?.args?.[0] || e.shortMessage || e.message || "unknown error";
+  const reason = e.reason || e.revert?.args?.[0] || publicMessage(e) || "unknown error";
   if (e instanceof ChainError) return e;
   if (e.code === "TRANSACTION_REPLACED") return new ChainError(`Transaction was replaced or cancelled (${e.reason || "replaced"})`);
   if (e.code === "CALL_EXCEPTION" || e.code === "ACTION_REJECTED" || e.code === "INSUFFICIENT_FUNDS" || e.revert) return new ChainError(reason, { permanent: true });
@@ -66,7 +68,7 @@ class ChainService {
       try {
         probe = await fetch(cfg.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }), signal: AbortSignal.timeout(appCfg.rpcTimeoutMs) });
         if (!probe.ok) throw new Error(`HTTP ${probe.status}`);
-      } catch (e) { throw new Error(`RPC endpoint unreachable (${e.cause?.code || e.message})`); }
+      } catch (e) { throw new Error(`RPC endpoint unreachable (${e.cause?.code || publicMessage(e)})`); }
       const hex = (await probe.json()).result;
       if (!hex) throw new Error("RPC endpoint did not return a chain ID");
       step = "CHAIN_ID";
@@ -106,7 +108,7 @@ class ChainService {
       const signerAdmin = await this.roles.admin.getAddress();
       if (signerAdmin.toLowerCase() !== this.adminAddress.toLowerCase()) throw new Error("The configured administrator signing account is not the contract administrator");
       this.ready = this.canRead = true; this.error = this.failedCheck = null;
-    } catch (e) { this.ready = false; this.canRead = step === "SIGNING_KEYS"; this.error = e.message; this.failedCheck = step; }
+    } catch (e) { this.ready = false; this.canRead = step === "SIGNING_KEYS"; this.error = publicMessage(e); this.failedCheck = step; }
     return this.status();
   }
 
@@ -125,7 +127,7 @@ class ChainService {
       return { ...base, chainId: this.chainId, contractAddress: this.address, blockNumber: await this.provider.getBlockNumber(), admin: this.adminAddress,
         tokenName: await this.readContract.name(), tokenSymbol: await this.readContract.symbol(), totalIssued: Number(await this.readContract.totalIssued()),
         totalRetired: Number(await this.readContract.totalRetired()), deployment: this.deployment };
-    } catch (e) { this.ready = this.canRead = false; this.error = e.message; this.failedCheck = "RPC"; return { ...base, ready: false, canRead: false, canWrite: false, failedCheck: "RPC", connection: "NOT_CONNECTED", error: e.message }; }
+    } catch (e) { this.ready = this.canRead = false; this.error = publicMessage(e); this.failedCheck = "RPC"; return { ...base, ready: false, canRead: false, canWrite: false, failedCheck: "RPC", connection: "NOT_CONNECTED", error: this.error }; }
   }
 
   signerFor(role, wallet) {
