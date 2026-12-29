@@ -48,7 +48,7 @@ const auth = [authenticate];
 const userOut = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, organizationId: u.organization_id, organization: u.organization_name, wallet: u.wallet_address });
 const idemKey = (req) => {
   const k = req.get("Idempotency-Key");
-  if (!k) throw new HttpError(400, "An Idempotency-Key header (8-100 characters) is required for credit transfers, retirements and cancellations so that retries can never repeat the transaction");
+  if (!k) throw new HttpError(400, "An Idempotency-Key header (8-100 characters) is required for credit movements and on-chain role changes so that retries can never repeat the transaction");
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(k)) throw new HttpError(400, "Idempotency-Key must be 8-100 characters (letters, digits, - or _)");
   return k;
 };
@@ -389,12 +389,12 @@ router.post("/chain/roles", ...auth, requireRole(ADMIN), wrap(async (req, res) =
   const { account, role, granted } = req.body || {};
   if (!isAddress(account || "")) throw new HttpError(400, "A valid wallet address is required");
   if (!["verifier", "registrar"].includes(role) || typeof granted !== "boolean") throw new HttpError(400, "role must be 'verifier' or 'registrar' and granted must be true or false");
-  const out = await ops.run("ROLE_CHANGE", `role:${account.toLowerCase()}:${role}:${granted}:${require("crypto").randomUUID()}`, { userId: null, account, role, granted }, { actor: req.user });
+  const out = await ops.run("ROLE_CHANGE", `role:${req.user.id}:${idemKey(req)}`, { userId: null, account, role, granted }, { actor: req.user });
   res.json({ ok: true, tx: out.tx?.txHash || null, roles: await chain.rolesOf(account) });
 }));
 router.post("/chain/admin/propose", ...auth, requireRole(ADMIN), wrap(async (req, res) => {
   const { account } = req.body || {}; if (!isAddress(account || "")) throw new HttpError(400, "A valid wallet address is required");
-  const out = await ops.run("ADMIN_PROPOSE", `propose:${account.toLowerCase()}:${require("crypto").randomUUID()}`, { account }, { actor: req.user });
+  const out = await ops.run("ADMIN_PROPOSE", `propose:${req.user.id}:${idemKey(req)}`, { account }, { actor: req.user });
   res.json({ ok: true, tx: out.tx?.txHash || null, note: "The proposed account must accept from its own wallet (acceptAdmin) before control changes." });
 }));
 router.post("/system/alerts/check", ...auth, requireRole(ADMIN), wrap(async (_req, res) => res.json({ raised: await require("../services/alerts").check() })));

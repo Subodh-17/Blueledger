@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Fixed: a transaction with an unknown outcome could lose its number to the next one, also after a restart. The same signed bytes are now sent again, and nothing new is sent until it is found or the waiting time has passed.
+- Changed: changing on-chain roles and proposing an administrator need an `Idempotency-Key`, so a repeated request is not a second transaction.
+- Fixed: a mistyped chain setting (`CHAIN_CONFIRMATIONS=six`) switched its check off. It now keeps the chain off, and the status names the check that failed. Without signing keys the chain can still be read.
+- Added `npm run evidence:keys` to make, check and change the evidence encryption key (`docs/OPERATIONS.md`).
 - Fixed: the live website gave up at once while its server was starting, because the browser hides the host's 502 page from another address. Reading and sign-in now wait for it.
 - Fixed: after an unclear error while sending a blockchain transaction, the server forgot its transaction number and could send a second transaction. It now looks the transaction up by its hash and repeats the same signed bytes (`docs/ARCHITECTURE.md`). Proposing an administrator is stored and recovered like the other operations.
 - Changed: in production, evidence encryption is off only when `EVIDENCE_ENCRYPTION=off` is written out. Unset or damaged settings refuse uploads.
