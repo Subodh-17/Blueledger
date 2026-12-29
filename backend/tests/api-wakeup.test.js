@@ -37,7 +37,7 @@ test("the server's own 503 is shown at once, and waiting ends", async () => {
   const own = await call([() => json(503, { error: "The database is unavailable" })], (api) => api.get("/projects"));
   assert.equal(own.calls, 1); assert.match(own.error.message, /database is unavailable/);
   const never = await call([page502], (api) => api.get("/projects"));
-  assert.equal(never.calls, 11); assert.match(never.error.message, /not ready yet/);
+  assert.equal(never.calls, 8); assert.match(never.error.message, /not ready yet/);
   assert.ok(never.waited >= 75000, "a start of 47 s was measured on 2026-12-29; leave room for a slower one");
 });
 
@@ -57,7 +57,7 @@ test("reads and sign-in also wait when the browser hides the host's 502", async 
   const login = await call([blocked, page502, () => json(200, { token: "t" })], (api) => api.post("/auth/login", {}));
   assert.deepEqual([login.data, login.calls], [{ token: "t" }, 3]);
   const never = await call([blocked], (api) => api.get("/projects"));
-  assert.equal(never.calls, 11); assert.equal(never.error.network, true); assert.match(never.error.message, /cannot be reached/);
+  assert.equal(never.calls, 8); assert.equal(never.error.network, true); assert.match(never.error.message, /cannot be reached/);
 });
 
 test("a hidden answer to an action is not sent again, and an offline visitor does not wait", async () => {
