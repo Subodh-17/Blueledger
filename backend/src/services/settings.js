@@ -5,6 +5,7 @@ const db = require("../db");
 const cfg = require("../config");
 const audit = require("./audit");
 const { HttpError } = require("../utils/http");
+const log = require("../utils/log");
 
 const DEFS = {
   "rateLimit.max": { type: "int", min: 60, max: 100000, def: () => cfg.rateLimit.max, label: "API requests per client per minute", apply: (v) => { cfg.rateLimit.max = v; } },
@@ -28,7 +29,7 @@ const defaults = {};
 const snap = () => { for (const [k, d] of Object.entries(DEFS)) if (!(k in defaults)) defaults[k] = d.def(); }; // remember the built-in defaults before any override is applied
 async function load() {
   snap();
-  for (const r of (await db.query("SELECT key, value FROM app_settings")).rows) { const d = DEFS[r.key]; if (d) { try { d.apply(parse(d, r.value)); } catch { /* ignore invalid stored value */ } } }
+  for (const r of (await db.query("SELECT key, value FROM app_settings")).rows) { const d = DEFS[r.key]; if (d) { try { d.apply(parse(d, r.value)); } catch (e) { log.warn("stored setting ignored, the default applies", { key: r.key, error: e.message }); } } }
 }
 async function list() {
   snap();

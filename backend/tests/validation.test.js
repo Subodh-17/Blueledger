@@ -8,6 +8,17 @@ let env, P;
 test.before(async () => { env = await setup(); P = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a))).body.project; });
 test.after(async () => { await env.close(); });
 
+test("requests the server cannot read are refused as such, not reported as a server fault", async () => {
+  const a = env.as("admin");
+  for (const p of ["/api/projects/2147483648", "/api/projects/%ff", "/api/projects?q=a%00b", "/api/projects?page=99999999999999999999", "/api/audit?action=%00", "/api/audit?from=2026-02-30", "/api/notifications?page=99999999999999999999"]) {
+    const r = await a.get(p);
+    assert.ok(r.status >= 400 && r.status < 500, `${p} answered ${r.status}`); assert.ok(r.body.requestId, p);
+  }
+  for (const p of ["%00", "%ff", "a%00b"]) assert.equal((await env.anon.get(`/api/public/verify/${p}`)).status, 400, p);
+  assert.equal((await a.get("/api/notifications?page=1e400")).body.pagination.page, 1);
+  assert.equal((await a.get("/api/projects/2147483647")).status, 404, "an unknown project is still not found");
+});
+
 test("a project may not declare more area than its mapped boundary", async () => {
   const a = env.as("admin"), d = 0.005;                                       // about 1.1 km x 1.06 km = 118 ha at 16.9 N
   const box = (holes = []) => ({ type: "Polygon", coordinates: [[[82.2 - d, 16.9 - d], [82.2 + d, 16.9 - d], [82.2 + d, 16.9 + d], [82.2 - d, 16.9 + d], [82.2 - d, 16.9 - d]], ...holes] });
