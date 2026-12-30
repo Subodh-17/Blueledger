@@ -79,8 +79,8 @@ jobs:
           DB_USER: postgres
           DB_PASSWORD: testpassword123
           JWT_SECRET: ci-test-secret-never-use-in-production-12345
-        run: |
-          npm --prefix backend test
+        working-directory: backend
+        run: npx --yes c8@12.0.0 --all --include 'src/**' --reporter text npm test
 
   frontend:
     name: Frontend Lint & Integrity Checks
