@@ -21,6 +21,14 @@
 ## Backups
 Back up PostgreSQL and `UPLOAD_DIR` together (evidence hashes in the database must match files). The blockchain network is the second record of anchored hashes and credit balances.
 
+The live database is on a free plan that keeps six hours of history and no saved backup (checked 2026-12-30). Take a copy before every release that adds a migration and once a week otherwise:
+`PGSSLMODE=require DB_HOST=<direct address, without "-pooler"> DB_NAME=… DB_USER=… DB_PASSWORD=… scripts/backup.sh <folder outside the repository>`
+`scripts/restore.sh` puts it into a new database; `scripts/backup-restore-drill.js` proves the round trip. The copy holds accounts and password hashes, so keep it private. Evidence files on the free server are erased at every restart, so they are not in it.
+
+## Monitoring and going back
+* `.github/workflows/uptime.yml` checks the website and the API four times a day; the second job's name is the verdict. `API ASLEEP` means not confirmed: the host does not start a sleeping server for GitHub. It fails when nothing healthy was seen for seven days, so open the website and run the check again.
+* API: Render dashboard → the service → *Deploys* → the last good one → *Rollback*. Website: Vercel dashboard → *Deployments* → the last good one → *Promote to Production*. A rollback does not undo a migration, so read the release's migrations first. Check `GET /health` and `GET /api/chain/status` afterwards.
+
 ## Rotating secrets
 Change `JWT_SECRET` to sign everyone out. Rotate signing keys by granting the new account its role (`ROLE_CHANGE` through Administration or the contract owner), updating the environment and restarting.
 
