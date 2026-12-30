@@ -14,4 +14,6 @@ function write(level, msg, fields) {
   const line = JSON.stringify({ t: new Date().toISOString(), level, msg, ...(fields ? redact(fields) : {}) });
   (level === "error" || level === "warn" ? process.stderr : process.stdout).write(line + "\n");
 }
-module.exports = { redact, debug: (m, f) => write("debug", m, f), info: (m, f) => write("info", m, f), warn: (m, f) => write("warn", m, f), error: (m, f) => write("error", m, f) };
+/** For .catch(): the caller carries on, but the failure leaves a trace. */
+const failed = (msg, fields) => (e) => write("warn", msg, { ...fields, error: e?.message });
+module.exports = { redact, failed, debug: (m, f) => write("debug", m, f), info: (m, f) => write("info", m, f), warn: (m, f) => write("warn", m, f), error: (m, f) => write("error", m, f) };
