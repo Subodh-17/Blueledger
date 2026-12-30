@@ -1,6 +1,9 @@
 // Blockchain network: connection state, contract details, durable operations and the transaction register.
 import { html, badge, name, num, fmtTime, table, pager, empty, notice, withQuery, hash, formData, opts } from "../util.js";
 
+// Stored details end in a status code ("Record MR-00009: NEEDS_REVISION") or use an ASCII arrow.
+const readable = (t) => String(t ?? "—").replace(/: ([A-Z_]+)$/, (_, code) => ": " + code.replaceAll("_", " ").toLowerCase()).replace(" -> ", " to ");
+
 export async function page(ctx, seg, query) {
   const [st, tx] = await Promise.all([ctx.api.get("/chain/status"), ctx.api.get("/chain/transactions", { pageSize: 20, ...query })]);
   const sys = ctx.can("NCCR_ADMIN") ? await ctx.api.get("/system/status").catch(() => null) : null;
@@ -27,7 +30,7 @@ export async function page(ctx, seg, query) {
         ${ops && ops.operations.filter((o) => o.status !== "COMPLETED").length ? table({ caption: "Operations needing attention", heads: ["Operation", "Type", "Record", "Status", "Attempts", "Last error", "Updated"], rows: ops.operations.filter((o) => o.status !== "COMPLETED").map((o) => [`#${o.id}`, o.op_type.replaceAll("_", " ").toLowerCase(), o.record_code || o.project_code || "—", badge("op", o.status), o.attempts, o.last_error || "—", fmtTime(o.updated_at)]) }) : html`<p class="small">No operations are waiting.</p>`}</section>` : ""}
       <h2>Transaction register</h2><form class="filters" data-form="filters" data-autosubmit role="search" aria-label="Filter transactions"><div class="grow"><label for="q">Search</label><input id="q" name="q" type="search" value="${query.q || ""}" placeholder="Transaction hash, project or record code"></div>
         <div><label for="type">Type</label><select id="type" name="type">${opts(["PROJECT_REGISTERED", "RECORD_ANCHORED", "RECORD_REANCHORED", "VERIFICATION_RECORDED", "CREDITS_ISSUED", "CREDITS_TRANSFERRED", "CREDITS_RETIRED", "CREDITS_FROZEN", "CREDITS_UNFROZEN", "CREDITS_CANCELLED", "ROLE_CHANGED"].map((t) => [t, name("tx", t)]), query.type, "All types")}</select></div><div><button type="submit" class="secondary">Apply</button></div></form>
-      ${table({ caption: "Blockchain transactions", heads: ["Block", "When", "Type", "Project", "Record", "Detail", "Signing account", "Status", "Transaction hash"], rows: tx.transactions.map((t) => [t.block_num, fmtTime(t.created_at), name("tx", t.tx_type), t.project_code || "—", t.record_code || "—", t.detail, hash(t.from_addr, 4), badge("tx", t.status), hash(t.tx_hash, 10)]), empty: empty("No transactions", "Transactions appear once records are anchored, verified or credited.") })}${pager(tx.pagination, (n) => href({ page: n }))}
+      ${table({ caption: "Blockchain transactions", heads: ["Block", "When", "Type", "Project", "Record", "Detail", "Signing account", "Status", "Transaction hash"], rows: tx.transactions.map((t) => [t.block_num, fmtTime(t.created_at), name("tx", t.tx_type), t.project_code || "—", t.record_code || "—", readable(t.detail), hash(t.from_addr, 4), badge("tx", t.status), hash(t.tx_hash, 10)]), empty: empty("No transactions", "Transactions appear once records are anchored, verified or credited.") })}${pager(tx.pagination, (n) => href({ page: n }))}
       <p>Check a specific record or credit batch against the network on the <a href="#/verify">public verification page</a>.</p>`,
   };
 }

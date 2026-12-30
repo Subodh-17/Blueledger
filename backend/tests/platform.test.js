@@ -8,6 +8,7 @@ const cfg = require("../src/config");
 const db = require("../src/db");
 const chain = require("../src/services/chain");
 const alerts = require("../src/services/alerts");
+const ops = require("../src/services/chainOps");
 const log = require("../src/utils/log");
 
 let env, P;
@@ -90,6 +91,15 @@ test("alerts for persistent failures are raised once per condition", async () =>
   assert.ok((await notes("admin")).notifications.some((x) => x.type === "ALERT_CHAIN_DOWN"));
   assert.deepEqual(await types("fieldA"), [], "alerts go to administrators only");
   await db.query("DELETE FROM chain_operations WHERE idempotency_key='stuck-op-test'");
+});
+
+test("a timed run that cannot start still reports back, so the administrators are told the network is down", async () => {
+  const { ensure } = chain; const seen = [];
+  chain.ensure = async () => { throw new Error("RPC unreachable (test)"); };
+  try { await ops.tick((s) => seen.push(s)); } finally { chain.ensure = ensure; }
+  assert.deepEqual(seen, [{ failed: 0, errors: ["RPC unreachable (test)"] }]);
+  await ops.tick((s) => seen.push(s));
+  assert.equal(seen.length, 2); assert.equal(typeof seen[1].examined, "number", "a run that works passes its real summary on");
 });
 
 test("runtime settings: allow-listed, validated, reasoned, audited, applied immediately, resettable; secrets are never exposed", async () => {

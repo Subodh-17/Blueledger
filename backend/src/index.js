@@ -38,8 +38,8 @@ const log = require("./utils/log");
     if (!cfg.isProd) console.log("  Development configuration: records marked illustrative are not field-collected data.\n");
   });
 
-  ops.startReconciler((s) => { metrics.noteReconcile(s); alerts.check().catch(() => {}); });
-  if (cfg.reconcileIntervalMs > 0) setInterval(() => ipfs.processPending().catch(() => {}), cfg.reconcileIntervalMs).unref();
-  if (st.ready) ops.reconcile({ minAgeMs: 0 }).then((s) => { if (s.examined) console.log("  Reconciled interrupted operations:", JSON.stringify(s)); }).catch(() => {});
+  ops.startReconciler((s) => { metrics.noteReconcile(s); alerts.check().catch(log.failed("alert check failed")); });
+  if (cfg.reconcileIntervalMs > 0) setInterval(() => ipfs.processPending().catch(log.failed("evidence pinning run failed")), cfg.reconcileIntervalMs).unref();
+  if (st.ready) ops.reconcile({ minAgeMs: 0 }).then((s) => { if (s.examined) console.log("  Reconciled interrupted operations:", JSON.stringify(s)); }).catch(log.failed("first reconciliation failed"));
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));
 })();
