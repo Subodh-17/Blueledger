@@ -50,9 +50,12 @@ app.use((err, req, res, _next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, details: err.details, requestId: req.id });
   if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Malformed JSON body", requestId: req.id });
   if (err.type === "entity.too.large") return res.status(413).json({ error: "Request body too large", requestId: req.id });
+  const status = Number(err.status || err.statusCode); // set by Express and its body reader for a request they could not read
+  if (status >= 400 && status < 500) return res.status(status).json({ error: "The request could not be read", requestId: req.id });
   if (isDbDown(err)) { log.error("database unavailable", { requestId: req.id, code: err.code }); return res.status(503).json({ error: "The registry database is unavailable. Please try again shortly.", requestId: req.id }); }
   if (err.code === "23505") return res.status(409).json({ error: "Duplicate record", requestId: req.id });
-  if (err.code === "23503" || err.code === "23514" || err.code === "22P02") return res.status(400).json({ error: "Invalid data", requestId: req.id });
+  if (err.code === "23503" || err.code === "23514" || ["22P02", "22003", "22007", "22008", "22021"].includes(err.code)) // not a number, number too large, not a date, no such date, unusable character
+    return res.status(400).json({ error: "Invalid data", requestId: req.id });
   log.error("unhandled error", { requestId: req.id, method: req.method, path: req.path, error: err.message, stack: err.stack });
   res.status(500).json({ error: "Internal server error", requestId: req.id });
 });

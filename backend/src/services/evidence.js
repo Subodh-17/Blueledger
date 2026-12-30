@@ -10,6 +10,7 @@ const ipfs = require("./ipfs");
 const notify = require("./notify");
 const cfgAll = require("../config");
 const page = require("../utils/page");
+const log = require("../utils/log");
 const { HttpError, validator } = require("../utils/http");
 const C = require("./common");
 
@@ -108,7 +109,7 @@ async function cleanupUnreferencedFile(saved) {
   try {
     const refs = (await db.query("SELECT 1 FROM evidence WHERE storage_uri=$1 LIMIT 1", [saved.file])).rowCount;
     if (refs === 0) storage.remove(saved.file);
-  } catch { /* best-effort cleanup */ }
+  } catch (e) { log.warn("unused evidence file not removed", { error: e.message }); }
 }
 
 // options (internal callers only): kind forces the kind, allowGeo admits a .geojson file, afterInsert(c, row) runs inside the same transaction as the insert.
@@ -121,7 +122,7 @@ async function add(actor, body, file, opts = {}) {
     await cleanupUnreferencedFile(prep.saved);
     throw err;
   }
-  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(e.id).catch(() => {}));
+  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(e.id).catch(log.failed("evidence not pinned yet", { evidenceId: e.id })));
   return e;
 }
 
@@ -241,7 +242,7 @@ async function replace(actor, oldId, body, file) {
     await cleanupUnreferencedFile(prep.saved);
     throw err;
   }
-  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(created.id).catch(() => {}));
+  if (cfgAll.ipfs.provider !== "none" && prep.saved) setImmediate(() => ipfs.attempt(created.id).catch(log.failed("evidence not pinned yet", { evidenceId: created.id })));
   return created;
 }
 

@@ -25,6 +25,7 @@ const { ChainError } = chain;
 const { HttpError } = require("../utils/http");
 const { canonical } = require("../utils/hash");
 const cfg = require("../config");
+const log = require("../utils/log");
 
 const handlers = {};
 const register = (type, h) => { handlers[type] = h; };
@@ -51,7 +52,7 @@ const same = (a, b) => canonical(a) === canonical(b);
 const isFinancialOp = (type, curOpRef, argOpRef) =>
   curOpRef != null || argOpRef != null || type === "CREDIT_TRANSFER" || type === "CREDIT_RETIRE" || type === "CREDIT_CANCEL";
 const logEvent = (opId, event, detail = {}) =>
-  db.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,$2,$3)", [opId, event, JSON.stringify(detail)]).catch(() => {});
+  db.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,$2,$3)", [opId, event, JSON.stringify(detail)]).catch(log.failed("operation event not stored", { opId, event }));
 
 async function claim(key) {
   const { rows } = await db.query(
@@ -109,7 +110,7 @@ async function submitWithIntent(op, h) {
     // Nothing was broadcast when: chain.submit failed before the send (notSent), the node or contract refused it (permanent),
     // or the error is not a ChainError (handler lookups and "network not connected" both happen before any send).
     if (e.notSent || !(e instanceof ChainError) || e.permanent) {
-      await db.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,'SUBMIT_REJECTED',$2)", [op.id, JSON.stringify({ attempt: Number(op.attempts) })]).catch(() => {});
+      await db.query("INSERT INTO chain_operation_events (op_id, event, detail) VALUES ($1,'SUBMIT_REJECTED',$2)", [op.id, JSON.stringify({ attempt: Number(op.attempts) })]).catch(log.failed("operation event not stored", { opId: op.id, event: "SUBMIT_REJECTED" }));
     }
     throw e;
   }
@@ -304,7 +305,7 @@ async function reconcileFailedOp(op, h) {
     return { outcome: "UNRESOLVED" };
   } catch (e) {
     if (e instanceof FenceError) throw new HttpError(409, "This operation is already being processed", { operationId: Number(op.id), code: "OPERATION_IN_PROGRESS" });
-    await releaseFailedLock(op.id, op.attempts).catch(() => {});
+    await releaseFailedLock(op.id, op.attempts).catch(log.failed("operation lock not released", { opId: op.id }));
     throw e;
   }
 }
@@ -379,7 +380,7 @@ async function drive(op, h) {
       throw new HttpError(409, "This operation is already being processed", { operationId: Number(op.id), code: "OPERATION_IN_PROGRESS" });
     }
     if (e instanceof HttpError) {
-      await release(op.id, op.attempts, e.message).catch(() => {});
+      await release(op.id, op.attempts, e.message).catch(log.failed("operation lock not released", { opId: op.id }));
       await logEvent(op.id, "RETRYABLE_ERROR", { message: e.message });
       throw e;
     }
@@ -432,7 +433,7 @@ async function drive(op, h) {
           type: "OPERATION_FAILED", severity: "ALERT",
           title: `Blockchain operation #${op.id} (${op.op_type.replaceAll("_", " ").toLowerCase()}) failed`,
           body: e.message, href: "#/network", entityType: "chain_operation", entityId: op.id, dedupeKey: `opfail:${op.id}`
-        })).catch(() => {});
+        })).catch(log.failed("administrators not notified", { opId: op.id }));
         throw new HttpError(409, `The blockchain network rejected the transaction: ${e.message}`, { operationId: Number(op.id), code: "OPERATION_FAILED" });
       } catch (inner) {
         if (inner instanceof HttpError) throw inner;
@@ -440,13 +441,13 @@ async function drive(op, h) {
           throw new HttpError(409, "This operation is already being processed", { operationId: Number(op.id), code: "OPERATION_IN_PROGRESS" });
         }
         // Transient RPC error while re-probing before FAILED: preserve current status & ACTIVE reservation
-        await release(op.id, op.attempts, inner.message).catch(() => {});
+        await release(op.id, op.attempts, inner.message).catch(log.failed("operation lock not released", { opId: op.id }));
         await logEvent(op.id, "NETWORK_ERROR", { message: inner.message });
         throw new HttpError(503, `Blockchain network unavailable: ${inner.message}. The operation is stored and will be retried automatically.`,
           { operationId: Number(op.id), txHash: op.tx_hash || undefined });
       }
     }
-    await release(op.id, op.attempts, e.message).catch(() => {});
+    await release(op.id, op.attempts, e.message).catch(log.failed("operation lock not released", { opId: op.id }));
     await logEvent(op.id, e instanceof ChainError ? "NETWORK_ERROR" : "REGISTRY_ERROR", { message: e.message });
     if (e instanceof ChainError) {
       throw new HttpError(503, e.unknown ? "It is not known yet whether the blockchain network received the transaction. It will be checked and completed automatically; do not repeat the action." : e.timeout ? "The transaction was submitted but is not confirmed yet. It will be completed automatically once confirmed." : `Blockchain network unavailable: ${e.message}. The operation is stored and will be retried automatically.`,
@@ -609,7 +610,7 @@ async function reconcile({ minAgeMs = 0 } = {}) {
     const op = await claim(r.idempotency_key);
     if (!op || op.status !== "FAILED") continue;
     const h = handlers[op.op_type];
-    if (!h) { await releaseFailedLock(op.id, op.attempts).catch(() => {}); continue; }
+    if (!h) { await releaseFailedLock(op.id, op.attempts).catch(log.failed("operation lock not released", { opId: op.id })); continue; }
     summary.examined++;
     try {
       const res = await reconcileFailedOp(op, h);
@@ -638,7 +639,7 @@ async function reconcile({ minAgeMs = 0 } = {}) {
       title: "Reconciliation could not finish some operations",
       body: summary.errors.slice(0, 3).join("; ") || `${summary.failed} operation(s) failed`,
       href: "#/network", dedupeKey: `reconcile:${new Date().toISOString().slice(0, 13)}`
-    })).catch(() => {});
+    })).catch(log.failed("administrators not notified"));
   }
   return summary;
 }
@@ -653,11 +654,25 @@ async function backlog() {
   return { open: r.open, failed: r.failed, oldestOpenSeconds: r.oldest_open_seconds };
 }
 
-let timer = null;
+let timer = null, lastProblem = null;
+/** One timed run. onRun is told about a run that could not start too: that is when the administrators need the alert. */
+async function tick(onRun) {
+  let summary;
+  try {
+    await chain.ensure();
+    summary = await reconcile({ minAgeMs: 5000 });
+    lastProblem = null;
+  } catch (e) {
+    if (e.message !== lastProblem) log.warn("reconciliation did not run", { error: e.message }); // once per problem, not once per run
+    lastProblem = e.message;
+    summary = { failed: 0, errors: [e.message] };
+  }
+  onRun?.(summary);
+}
 function startReconciler(onRun) {
   if (timer || cfg.reconcileIntervalMs <= 0) return;
-  timer = setInterval(() => { chain.ensure().then(() => reconcile({ minAgeMs: 5000 })).then((s) => onRun?.(s)).catch(() => {}); }, cfg.reconcileIntervalMs);
+  timer = setInterval(() => { tick(onRun).catch(log.failed("reconciliation callback failed")); }, cfg.reconcileIntervalMs);
   timer.unref();
 }
 
-module.exports = { register, run, reconcile, counts, backlog, startReconciler, testHooks, SimulatedCrash, logEvent };
+module.exports = { register, run, reconcile, counts, backlog, startReconciler, tick, testHooks, SimulatedCrash, logEvent };
