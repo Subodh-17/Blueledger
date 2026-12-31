@@ -1,5 +1,5 @@
 // Registry overview: every figure is a query over registry records; charts show the period and unit they were computed over.
-import { RANGE_NOTE, html, raw, plural, badge, label, name, num, fmtTime, fmtDate, notice, table, empty, actionLabel, hash } from "../util.js";
+import { RANGE_NOTE, html, raw, plural, label, name, num, fmtTime, notice, table, empty, actionLabel, hash } from "../util.js";
 import { mapView, barChart } from "../ui.js";
 
 export async function page(ctx) {

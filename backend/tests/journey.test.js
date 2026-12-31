@@ -174,7 +174,6 @@ test("5. eligibility and issuance: unapproved, wrong actor and duplicate attempt
   assert.equal((await env.anon.post(`/api/carbon/calculations/${calc.id}/approve`, { decision: "APPROVED" })).status, 401);
   assert.equal((await admin().post(`/api/carbon/calculations/${calc.id}/approve`, { decision: "APPROVED", notes: "Approved for the journey." })).status, 200);
   for (const who of ["verifier", "collector"]) assert.equal((await env.as(who).post(`/api/carbon/calculations/${calc.id}/issue`)).status, 403, `${who} cannot issue`);
-  const supplyBefore = await chain.readContract?.totalIssued?.() ?? 0n;
   // the issuing request dies after the transaction was submitted but before its confirmation was recorded
   ops.testHooks.fault = { point: "after_submit_before_hash", times: 1 };
   const crashed = await admin().post(`/api/carbon/calculations/${calc.id}/issue`); ops.testHooks.fault = null;
@@ -204,7 +203,7 @@ test("5. eligibility and issuance: unapproved, wrong actor and duplicate attempt
 });
 
 test("6. credit lifecycle and audit trail: holders move credits idempotently, a dispute pauses them, every step names its actor", async () => {
-  const id = S.credit.id, holder = collector, key = "journey-transfer-0001";
+  const id = S.credit.id, key = "journey-transfer-0001";
   const move = (kind, body, k = key) => fetch(`${env.base}/api/credits/${id}/${kind}`, { method: "POST", headers: { authorization: `Bearer ${env.tokens.collector}`, "content-type": "application/json", "idempotency-key": k }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
   assert.equal((await move("transfer", { toOrgId: env.orgs.buyer, amount: 1 }, "x")).status, 400, "an idempotency key is required");
   const t1 = await move("transfer", { toOrgId: env.orgs.buyer, amount: 2 }); assert.equal(t1.status, 201, JSON.stringify(t1.body));

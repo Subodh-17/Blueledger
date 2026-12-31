@@ -45,7 +45,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
   const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL }); // E2E_CHANNEL=msedge uses the installed Edge
   try {
     // ── fixtures through the API (as the real users) ──
-    const adminTok = await tokenFor("admin"), fieldTok = await tokenFor("field"), verTok = await tokenFor("verifier");
+    const adminTok = await tokenFor("admin"), fieldTok = await tokenFor("field");
     const me = (await api(fieldTok, "/auth/me")).body; const orgId = (me.user || me).organizationId ?? (me.user || me).organization_id;
     const BOUNDARY = { type: "Polygon", coordinates: [[[82.15, 16.85], [82.25, 16.85], [82.25, 16.95], [82.15, 16.95], [82.15, 16.85]]] };
     const project = (await api(adminTok, "/projects", projectBody(orgId, { name: "Browser journey project (sample data)", region: "Test Estuary", geometry: BOUNDARY }))).body.project;

@@ -31,7 +31,7 @@ const { bytes32Id } = require("../src/utils/hash");
 let env, P;
 const outage = async (fn) => { down = true; try { return await fn(); } finally { down = false; chain.lastTry = 0; await chain.init(); } };
 const verified = async (date = "2026-06-01") => {
-  const f = env.as("fieldA"), v = env.as("verifier");
+  const f = env.as("fieldA");
   const rec = (await f.post("/api/records", recordBody(P.id, { activityDate: date }))).body.record;
   await f.upload({ projectId: P.id, recordId: rec.id, kind: "FIELD_PHOTO", captureDate: date });
   return rec;

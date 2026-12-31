@@ -1,8 +1,8 @@
 // Run by CI with npx, so the project needs no lint dependency. Only rules that point at likely mistakes.
 const names = (list) => Object.fromEntries(list.split(" ").map((n) => [n, "readonly"]));
-const shared = names("console URL URLSearchParams fetch AbortController AbortSignal Blob FormData TextEncoder TextDecoder crypto performance structuredClone btoa atob setTimeout clearTimeout setInterval clearInterval queueMicrotask Response Request Headers Event");
+const shared = names("console URL URLSearchParams fetch AbortController AbortSignal Blob FormData TextEncoder TextDecoder crypto performance structuredClone btoa atob setTimeout clearTimeout setInterval clearInterval queueMicrotask Response Request Headers Event navigator DOMException");
 const node = names("require module exports process Buffer __dirname __filename global setImmediate");
-const browser = names("window document navigator location history localStorage sessionStorage indexedDB caches self HTMLElement Element Node CustomEvent Image File FileReader matchMedia requestAnimationFrame cancelAnimationFrame getComputedStyle IntersectionObserver ResizeObserver MutationObserver confirm alert CSS screen");
+const browser = names("window document location history localStorage sessionStorage indexedDB caches self HTMLElement Element Node CustomEvent Image File FileReader matchMedia requestAnimationFrame cancelAnimationFrame getComputedStyle IntersectionObserver ResizeObserver MutationObserver confirm alert CSS screen XMLHttpRequest axe");
 const test = names("describe it before after beforeEach afterEach");
 const rules = {
   "no-undef": "error",

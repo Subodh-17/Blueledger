@@ -1,5 +1,5 @@
 // Project directory and project detail (full lifecycle: monitoring, evidence, review, assessment, approval, chain record, credits).
-import { RANGE_NOTE, html, plural, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, formData, withQuery, hash, ECO, REST, actionLabel, bytes } from "../util.js";
+import { RANGE_NOTE, html, plural, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, formData, withQuery, hash, ECO, REST, actionLabel } from "../util.js";
 import { mapView } from "../ui.js";
 import { determinations } from "./governance.js";
 
@@ -34,7 +34,6 @@ function onlyPolygon(g) {
 }
 
 function newProject(ctx) {
-  let orgs = [];
   ctx.form("create", async (f) => {
     const d = formData(f); f.querySelectorAll(".field-error").forEach((x) => (x.textContent = ""));
     const file = f.elements.boundary.files[0]; let geometry;

@@ -12,7 +12,6 @@ const chain = require("../src/services/chain");
 const ops = require("../src/services/chainOps");
 const consistency = require("../src/services/consistency");
 const db = require("../src/db");
-const C = require("../src/services/common");
 const { bytes32Id } = require("../src/utils/hash");
 
 cfg.rateLimit.max = 1e6;
@@ -20,7 +19,7 @@ cfg.rateLimit.authMax = 1e6;
 cfg.scan.policy = "off";
 cfg.ipfs.provider = "none";
 
-let env, P, credit, rec, rec32;
+let env, P, credit, rec32;
 const key = () => "li-" + crypto.randomUUID();
 const opOf = async (k) => (await db.query("SELECT * FROM chain_operations WHERE idempotency_key LIKE $1 ORDER BY id DESC LIMIT 1", [`%:${k}`])).rows[0];
 const bal = async (orgId, cid = credit.id) => Number((await db.query("SELECT COALESCE(SUM(balance),0)::float b FROM credit_balances WHERE credit_id=$1 AND org_id=$2", [cid, orgId])).rows[0].b);
@@ -54,7 +53,6 @@ test.before(async () => {
   env = await setup();
   const res = await createCreditBatch("base");
   P = res.proj;
-  rec = res.r;
   credit = res.cred;
   rec32 = res.r32;
 });

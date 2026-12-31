@@ -7,7 +7,6 @@ const router = require("express").Router();
 const multer = require("multer");
 const bcrypt = require("bcryptjs");
 const { isAddress } = require("ethers");
-const fs = require("fs");
 const db = require("../db");
 const cfg = require("../config");
 const chain = require("../services/chain");

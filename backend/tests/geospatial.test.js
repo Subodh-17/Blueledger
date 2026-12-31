@@ -8,7 +8,6 @@ const cfg = require("../src/config");
 const db = require("../src/db");
 const geo = require("../src/services/geo");
 const evidenceSvc = require("../src/services/evidence");
-const storage = require("../src/services/storage");
 const C = require("../src/services/common");
 
 cfg.rateLimit.max = 1e6; cfg.rateLimit.authMax = 1e6; cfg.scan.policy = "off"; cfg.ipfs.provider = "none";

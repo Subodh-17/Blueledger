@@ -2,13 +2,13 @@
 // data-origin separation, input validation, organization scoping, and safe CSV export.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { setup, projectBody, recordBody, uniquePng } = require("./helpers");
+const { setup, projectBody, recordBody } = require("./helpers");
 const cfg = require("../src/config");
 const db = require("../src/db");
 
 cfg.rateLimit.max = 1e6; cfg.rateLimit.authMax = 1e6; cfg.scan.policy = "off"; cfg.ipfs.provider = "none";
 let env; const S = {};
-const admin = () => env.as("admin"), verifier = () => env.as("verifier"), fieldA = () => env.as("fieldA"), fieldB = () => env.as("fieldB");
+const admin = () => env.as("admin"), verifier = () => env.as("verifier"), fieldA = () => env.as("fieldA");
 const report = async (who, q = "") => (await env.as(who).get(`/api/reports/registry${q}`));
 const row = (r, key, origin) => r.body.rows.find((x) => x.key === key && (!origin || x.data_origin === origin));
 

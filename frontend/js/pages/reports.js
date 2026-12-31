@@ -1,7 +1,7 @@
 // Registry reports: aggregated, filterable view of GET /api/reports/registry with CSV download.
 // Every figure comes from the server response; totals are the ones the server computed (never a client-side sum), and rows are
 // kept separate by data origin so illustrative sample data is never added to user-entered data.
-import { RANGE_NOTE, html, badge, name, num, table, empty, notice, opts, field, withQuery, formData, label } from "../util.js";
+import { RANGE_NOTE, html, badge, name, num, table, empty, notice, opts, withQuery, formData, label } from "../util.js";
 
 const GROUPS = [["project", "Project"], ["ecosystem", "Ecosystem"], ["region", "Region"], ["period", "Activity month"], ["status", "Record status"]];
 const STATUSES = ["SUBMITTED", "UNDER_REVIEW", "NEEDS_REVISION", "REJECTED", "VERIFIED"];

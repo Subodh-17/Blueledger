@@ -2,7 +2,7 @@
 import { postIdempotent } from "../api.js";
 import { signInWallet, walletAvailable } from "../wallet.js";
 import * as disputesUi from "./disputes.js";
-import { RANGE_NOTE, html, plural, raw, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
+import { RANGE_NOTE, html, plural, badge, label, name, prov, num, fmtDate, fmtTime, table, pager, empty, notice, opts, field, withQuery, hash, formData } from "../util.js";
 
 // ───────── carbon assessment ─────────
 // Rendering is driven by the methodology object the server returns (GET /carbon/methodology) and by the stored calculation
