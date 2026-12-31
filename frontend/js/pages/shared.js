@@ -1,5 +1,5 @@
 // Evidence presentation shared by the record workspace and the evidence repository.
-import { html, badge, name, num, fmtDate, fmtTime, bytes, hash, esc } from "../util.js";
+import { html, badge, name, fmtTime, bytes, hash } from "../util.js";
 import { infoDialog } from "../ui.js";
 
 export const metaSummary = (m) => {

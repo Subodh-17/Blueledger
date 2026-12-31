@@ -37,7 +37,6 @@ async function set(actor, recordId, body) {
   else if (list.length > MAX_ROWS) v.errors.species = `at most ${MAX_ROWS} species per record`;
   const clean = [], seen = new Set();
   if (Array.isArray(list) && list.length <= MAX_ROWS) list.forEach((s, i) => {
-    const sv = validator();
     const name = s && typeof s.name === "string" ? norm(s.name) : "";
     if (!name || name.length > 120) v.errors[`species[${i}].name`] = "required, up to 120 characters";
     const count = s?.plantedCount;

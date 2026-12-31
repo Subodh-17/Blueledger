@@ -114,7 +114,7 @@ function validate(input, { boundary = null, limits = {} } = {}) {
   const summary = { featureCount: features.length, geometryTypes: {}, vertexCount: 0, bbox: null, speciesTotals: {}, pointsWithoutSpeciesOrCount: 0, pointCount: 0, observationDates: { first: null, last: null } };
   const bb = [Infinity, Infinity, -Infinity, -Infinity];
   const today = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const pts = [], verts = [], badPoints = [], outsideShapes = [], partial = [];
+  const pts = [], verts = [], outsideShapes = [], partial = [];
   let aborted = false;
 
   const takePos = (p, path, owner, isPoint) => {

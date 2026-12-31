@@ -125,7 +125,7 @@ function buildReport(project, rec, evidence) {
 }
 
 async function submit(actor, id) {
-  const { rec, project, evidence } = await db.tx(async (c) => {
+  await db.tx(async (c) => {
     const r = await C.getRecord(c, id, { lock: true });
     if (r.submitted_by !== actor.id) throw new HttpError(403, "Only the submitter can submit this record");
     if (!EDITABLE.includes(r.status)) throw new HttpError(409, `Record is ${r.status}; only DRAFT or NEEDS_REVISION records can be submitted`);
@@ -152,7 +152,6 @@ async function submit(actor, id) {
     await audit.record(c, { actor, action: isRevision ? "RECORD_RESUBMITTED" : "RECORD_SUBMITTED", entityType: "monitoring_record", entityId: id, projectId: p.id, recordId: id,
       previousStatus: r.status, newStatus: "SUBMITTED", details: { code: r.code, revision, contentHash, evidenceRoot, evidenceCount: ev.length } });
     await notify.toRole(c, "VERIFIER", { type: "RECORD_AWAITING_REVIEW", title: `Record ${r.code} is awaiting review`, body: `${p.code} — revision ${revision}`, href: `#/records/${id}`, entityType: "monitoring_record", entityId: id, severity: "ACTION", dedupeKey: `review:${id}:${revision}` });
-    return { rec: { ...next, content_hash: contentHash, evidence_root: evidenceRoot }, project: p, evidence: ev };
   });
 
   let anchored = true, anchorError = null;

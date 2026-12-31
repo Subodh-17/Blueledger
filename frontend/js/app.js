@@ -16,7 +16,7 @@ import * as reports from "./pages/reports.js";
 
 const root = document.getElementById("app");
 const state = { user: null, config: null, tasks: [] };
-let acts = {}, forms = {}, current = null;
+let acts = {}, forms = {};
 
 const NAV = [
   ["Registry", [["overview", "Overview", "home"], ["projects", "Project registry", "folder"]]],
@@ -114,7 +114,6 @@ async function route(opts = {}) {
     if (!opts.keepScroll) main.innerHTML = '<p class="muted" role="status">Loading…</p>';
     const view = await r.page(rctx, segments.slice(1), query);
     if (!live()) return; // a newer navigation has started
-    current = view;
     if (!view) return;
     main.innerHTML = renderView(view).s;
     document.title = `${String(view.title?.s ?? view.title).replace(/<[^>]*>/g, "")} — Blue Carbon Registry`;
@@ -238,10 +237,9 @@ function closePops() { document.querySelectorAll(".pop-panel").forEach((p) => (p
 
 function wireShell() {
   const input = document.getElementById("gsearch"), box = document.getElementById("gresults");
-  let timer, items = [], idx = -1;
+  let timer, idx = -1;
   const hide = () => { box.hidden = true; input.setAttribute("aria-expanded", "false"); idx = -1; };
   const paint = (q, results) => {
-    items = results;
     box.innerHTML = results.length ? results.map((r, i) => `<a role="option" id="sr-${i}" href="${esc(r.href)}" aria-selected="false"><span class="type">${esc(r.type)}</span><span>${esc(r.label)}</span></a>`).join("") : `<p class="muted small sr-msg"></p>`;
     if (!results.length) box.firstElementChild.textContent = `No results for “${q}”.`;
     box.hidden = false; input.setAttribute("aria-expanded", "true");

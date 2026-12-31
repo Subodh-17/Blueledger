@@ -1,5 +1,5 @@
 // Shared interface behaviour: notifications, accessible dialogs, maps and charts drawn from real data.
-import { html, raw, esc, icon } from "./util.js";
+import { html, raw, esc } from "./util.js";
 
 const toastBox = () => document.getElementById("toasts");
 export function toast(msg, kind = "") {

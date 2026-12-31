@@ -4,7 +4,6 @@ const audit = require("./audit");
 const ops = require("./chainOps");
 require("./chainHandlers");
 const { HttpError, validator } = require("../utils/http");
-const { hashJSON } = require("../utils/hash");
 const page = require("../utils/page");
 const defs = require("../methodology/definitions");
 const methodology = require("./methodology");
