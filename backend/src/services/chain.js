@@ -19,6 +19,11 @@ const DECISION = { VERIFIED: 0, REJECTED: 1, NEEDS_REVISION: 2 };
 const REC_STATUS = ["NONE", "ANCHORED", "VERIFIED", "REJECTED", "NEEDS_REVISION", "CREDITED"];
 const REQUIRED_FUNCTIONS = ["admin", "registerProject", "anchorRecord", "reanchorRecord", "recordVerification", "issueCredits", "transfer", "retire", "getRecord", "getProject", "batchBalanceOf", "setVerifier", "setRegistrar", "isVerifier", "isRegistrar", "usedRef", "proposeAdmin", "acceptAdmin", "isBatchFrozen", "setBatchFrozen", "cancelCredits", "batchCancelled", "totalCancelled"];
 
+/** Free providers answer for at most 10,000 blocks per request; the gap leaves room for blocks that arrive while reading. */
+const BLOCKS_PER_READ = 9000;
+/** Blocks this far behind the newest one are no longer replaced, so their events can be remembered. */
+const SETTLED_AFTER = 100;
+
 /** Permanent = the contract/signer rejected the call (retrying the same call will not help). Transient = network/RPC problem. */
 class ChainError extends Error {
   constructor(message, { permanent = false, timeout = false, unknown = false } = {}) { super(message); this.permanent = permanent; this.timeout = timeout; this.unknown = unknown; }
@@ -41,7 +46,7 @@ class Mutex {
 }
 
 class ChainService {
-  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.deployment = null; this.canRead = false; this.failedCheck = null; this.sent = new Map(); this.unsettled = async () => []; }
+  constructor() { this.ready = false; this.error = "not initialised"; this.lastTry = 0; this.mutex = new Mutex(); this.historyMutex = new Mutex(); this.history = null; this.deployment = null; this.canRead = false; this.failedCheck = null; this.sent = new Map(); this.unsettled = async () => []; }
 
   async init() {
     this.lastTry = Date.now();
@@ -300,6 +305,25 @@ class ChainService {
     if (!this.canSignFor(holderWallet)) throw new ChainError("Retirement must be signed by the holder's own wallet", { permanent: true });
     return this.submit("holder", holderWallet, "retire", [recordId32, amount, reason, ref]);
   }
+  /**
+   * The contract's events that match a filter, oldest first. Settled history is read once, in pieces, and remembered, so a failure part-way resumes where it stopped.
+   * shortcut: the memory is lost at restart (about 300 requests to read one year of Sepolia again), store the events in the database when that gets too slow.
+   */
+  async events(filter) {
+    const topics = await filter.getTopicFilter();
+    const all = await this.historyMutex.run(async () => {
+      const source = [this.chainId, this.address, this.deployment?.deployedAt, this.deployBlock].join(); // reconnecting to the same contract keeps what was read
+      if (this.history?.source !== source) this.history = { source, events: [], next: this.deployBlock };
+      const h = this.history, latest = await this.provider.getBlockNumber();
+      while (latest - h.next >= BLOCKS_PER_READ) {
+        const to = Math.min(h.next + BLOCKS_PER_READ - 1, latest - SETTLED_AFTER);
+        h.events.push(...await this.readContract.queryFilter("*", h.next, to));
+        h.next = to + 1;
+      }
+      return [...h.events, ...await this.readContract.queryFilter("*", h.next)];
+    });
+    return all.filter((e) => topics.every((t, i) => t === null || [t].flat().includes(e.topics[i])));
+  }
   /** On-chain idempotency: has a transfer/retirement with this reference already executed? */
   async refUsed(ref) { await this.ensure(); try { return await this.readContract.usedRef(ref); } catch (e) { throw classify(e); } }
   /** The event proving a reference was used (to recover its transaction hash). */
@@ -309,7 +333,7 @@ class ChainService {
       if (kind === "retireHashed" && !this.hasEvent("CreditsRetiredHashed")) return null; // older deployments have no hashed retirement
       const f = kind === "transfer" ? this.readContract.filters.CreditsTransferred(null, null, null, null, ref) : kind === "cancel" ? this.readContract.filters.CreditsCancelled(null, null, null, null, ref)
         : kind === "retireHashed" ? this.readContract.filters.CreditsRetiredHashed(null, null, null, null, ref) : this.readContract.filters.CreditsRetired(null, null, null, null, ref);
-      return (await this.readContract.queryFilter(f, this.deployBlock || 0))[0] || null;
+      return (await this.events(f))[0] || null;
     } catch (e) { throw classify(e); }
   }
   async findAnyRefEvent(ref) {
@@ -321,13 +345,13 @@ class ChainService {
   /** Contract events by name and indexed arguments (null = any), oldest first. Used by recovery to find the transaction behind a state that already holds on-chain. */
   async findEvents(name, ...args) {
     await this.ensure();
-    try { return await this.readContract.queryFilter(this.readContract.filters[name](...args), this.deployBlock || 0); } catch (e) { throw classify(e); }
+    try { return await this.events(this.readContract.filters[name](...args)); } catch (e) { throw classify(e); }
   }
   async allRefEvents() {
     await this.ensure();
     try {
-      const t = await this.readContract.queryFilter(this.readContract.filters.CreditsTransferred(), this.deployBlock || 0), r = await this.readContract.queryFilter(this.readContract.filters.CreditsRetired(), this.deployBlock || 0), c = await this.readContract.queryFilter(this.readContract.filters.CreditsCancelled(), this.deployBlock || 0);
-      const rh = this.hasEvent("CreditsRetiredHashed") ? await this.readContract.queryFilter(this.readContract.filters.CreditsRetiredHashed(), this.deployBlock || 0) : [];
+      const t = await this.events(this.readContract.filters.CreditsTransferred()), r = await this.events(this.readContract.filters.CreditsRetired()), c = await this.events(this.readContract.filters.CreditsCancelled());
+      const rh = this.hasEvent("CreditsRetiredHashed") ? await this.events(this.readContract.filters.CreditsRetiredHashed()) : [];
       return [
         ...rh.map((e) => ({ kind: "retire", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId })),
         ...t.map((e) => ({ kind: "transfer", ref: e.args.ref, tx: e.transactionHash, amount: Number(e.args.amount), recordId: e.args.recordId })),
@@ -349,7 +373,7 @@ class ChainService {
     await this.ensure({ write: true }); // names the service registrar account
     try {
       const seen = new Map();
-      const evs = await this.readContract.queryFilter(this.readContract.filters.RoleChanged(), 0).catch(() => []);
+      const evs = await this.events(this.readContract.filters.RoleChanged()).catch(() => []);
       for (const e of evs) {
         if (e.args?.role && e.args?.account) {
           seen.set(`${e.args.role}:${e.args.account.toLowerCase()}`, { role: e.args.role, account: e.args.account });
