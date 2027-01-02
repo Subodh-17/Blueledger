@@ -17,6 +17,9 @@ test("create-admin makes one working administrator and refuses to make a second"
     assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
     const email = both.find((r) => r.status === "fulfilled").value.email;
     const login = await env.anon.post("/api/auth/login", { email, password: me.password });
-    assert.equal(login.status, 200); assert.equal(login.body.user.role, "NCCR_ADMIN");
-  } finally { await env.close(); }
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.role, "NCCR_ADMIN");
+  } finally {
+    await env.close();
+  }
 });

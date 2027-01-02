@@ -8,12 +8,20 @@ const chain = require("../src/services/chain");
 const db = require("../src/db");
 const { bytes32Id } = require("../src/utils/hash");
 
-let env, S = {};
+let env,
+  S = {};
 let baseIssued = 0;
-test.before(async () => { env = await setup(); baseIssued = (await chain.status()).totalIssued; });
-test.after(async () => { await env.close(); });
+test.before(async () => {
+  env = await setup();
+  baseIssued = (await chain.status()).totalIssued;
+});
+test.after(async () => {
+  await env.close();
+});
 
-const admin = () => env.as("admin"), verifier = () => env.as("verifier"), fieldA = () => env.as("fieldA");
+const admin = () => env.as("admin"),
+  verifier = () => env.as("verifier"),
+  fieldA = () => env.as("fieldA");
 
 test("1. NCCR admin creates a project; other roles cannot", async () => {
   assert.equal((await fieldA().post("/api/projects", projectBody(env.orgs.a))).status, 403);
@@ -36,14 +44,29 @@ test("2. field user saves a DRAFT, attaches photo + drone evidence", async () =>
   assert.equal(r.status, 201);
   assert.equal(r.body.record.status, "DRAFT");
   S.rec = r.body.record;
-  const photo = await fieldA().upload({ projectId: S.project.id, recordId: S.rec.id, kind: "FIELD_PHOTO", captureDate: "2026-06-01", latitude: 16.9004, longitude: 82.2004 });
+  const photo = await fieldA().upload({
+    projectId: S.project.id,
+    recordId: S.rec.id,
+    kind: "FIELD_PHOTO",
+    captureDate: "2026-06-01",
+    latitude: 16.9004,
+    longitude: 82.2004,
+  });
   assert.equal(photo.status, 201);
   assert.match(photo.body.evidence.sha256, /^[0-9a-f]{64}$/);
   assert.equal(photo.body.evidence.ipfs_cid, null, "no fake CID is invented when IPFS is not configured");
   assert.equal(photo.body.evidence.processing_status, "HASHED");
-  const drone = await fieldA().upload({ projectId: S.project.id, recordId: S.rec.id, kind: "DRONE_IMAGERY", captureDate: "2026-06-01", platform: "Demo quadcopter (synthetic)", altitudeM: 80 });
+  const drone = await fieldA().upload({
+    projectId: S.project.id,
+    recordId: S.rec.id,
+    kind: "DRONE_IMAGERY",
+    captureDate: "2026-06-01",
+    platform: "Demo quadcopter (synthetic)",
+    altitudeM: 80,
+  });
   assert.equal(drone.status, 201);
-  S.photo = photo.body.evidence; S.drone = drone.body.evidence;
+  S.photo = photo.body.evidence;
+  S.drone = drone.body.evidence;
 });
 
 test("3. submission: report generated, hashes computed, anchored on-chain", async () => {
@@ -63,13 +86,21 @@ test("3. submission: report generated, hashes computed, anchored on-chain", asyn
 });
 
 test("4. MRV review: state machine, evidence review, blocking checks", async () => {
-  assert.equal((await verifier().post(`/api/records/${S.rec.id}/decision`, { decision: "VERIFIED" })).status, 409, "must start review first");
+  assert.equal(
+    (await verifier().post(`/api/records/${S.rec.id}/decision`, { decision: "VERIFIED" })).status,
+    409,
+    "must start review first"
+  );
   assert.equal((await fieldA().post(`/api/records/${S.rec.id}/start-review`)).status, 403);
   assert.equal((await verifier().post(`/api/records/${S.rec.id}/start-review`)).status, 200);
   const blocked = await verifier().post(`/api/records/${S.rec.id}/decision`, { decision: "VERIFIED", comments: "Looks fine to me." });
   assert.equal(blocked.status, 422, "cannot verify with unreviewed evidence");
   assert.ok(blocked.body.details.failed.some((f) => f.id === "evidence_reviewed"));
-  assert.equal((await verifier().post(`/api/evidence/${S.photo.id}/review`, { decision: "REJECTED" })).status, 400, "notes required when not accepting");
+  assert.equal(
+    (await verifier().post(`/api/evidence/${S.photo.id}/review`, { decision: "REJECTED" })).status,
+    400,
+    "notes required when not accepting"
+  );
   assert.equal((await verifier().post(`/api/evidence/${S.photo.id}/review`, { decision: "VERIFIED" })).status, 200);
   const md = await verifier().post(`/api/evidence/${S.drone.id}/extract-metadata`);
   assert.equal(md.status, 200);
@@ -80,7 +111,10 @@ test("4. MRV review: state machine, evidence review, blocking checks", async () 
 
 test("5. verification decision is recorded on-chain and audited", async () => {
   assert.equal((await verifier().post(`/api/records/${S.rec.id}/decision`, { decision: "MAYBE" })).status, 400);
-  const d = await verifier().post(`/api/records/${S.rec.id}/decision`, { decision: "VERIFIED", comments: "Evidence and measurements consistent." });
+  const d = await verifier().post(`/api/records/${S.rec.id}/decision`, {
+    decision: "VERIFIED",
+    comments: "Evidence and measurements consistent.",
+  });
   assert.equal(d.status, 200, JSON.stringify(d.body));
   assert.equal(d.body.record.status, "VERIFIED");
   assert.match(d.body.tx.txHash, /^0x[0-9a-f]{64}$/);
@@ -120,8 +154,15 @@ test("7. NCCR approval gates issuance; only admin approves/issues", async () => 
   assert.equal((await verifier().post(`/api/carbon/calculations/${S.calc.id}/approve`, { decision: "APPROVED" })).status, 403);
   assert.equal((await fieldA().post(`/api/carbon/calculations/${S.calc.id}/issue`)).status, 403);
   assert.equal((await verifier().post(`/api/carbon/calculations/${S.calc.id}/issue`)).status, 403);
-  assert.equal((await admin().post(`/api/carbon/calculations/${S.calc.id}/approve`, { decision: "REJECTED" })).status, 400, "rejection needs notes");
-  const ap = await admin().post(`/api/carbon/calculations/${S.calc.id}/approve`, { decision: "APPROVED", notes: "Approved for demonstration issuance." });
+  assert.equal(
+    (await admin().post(`/api/carbon/calculations/${S.calc.id}/approve`, { decision: "REJECTED" })).status,
+    400,
+    "rejection needs notes"
+  );
+  const ap = await admin().post(`/api/carbon/calculations/${S.calc.id}/approve`, {
+    decision: "APPROVED",
+    notes: "Approved for demonstration issuance.",
+  });
   assert.equal(ap.status, 200);
   assert.equal((await admin().post(`/api/carbon/calculations/${S.calc.id}/approve`, { decision: "APPROVED" })).status, 409);
 });
@@ -140,7 +181,11 @@ test("8. credit issuance on-chain; duplicate issuance blocked in API and contrac
   assert.equal(await chain.batchBalance(bytes32Id("record", S.rec.uuid), env.accounts[4]), S.calc.eligible_credits);
 
   assert.equal((await admin().post(`/api/carbon/calculations/${S.calc.id}/issue`)).status, 409, "API duplicate blocked");
-  await assert.rejects(chain.issueCredits(bytes32Id("record", S.rec.uuid), 1, "0x" + "11".repeat(32), env.accounts[4]), /already issued/i, "contract duplicate blocked");
+  await assert.rejects(
+    chain.issueCredits(bytes32Id("record", S.rec.uuid), 1, "0x" + "11".repeat(32), env.accounts[4]),
+    /already issued/i,
+    "contract duplicate blocked"
+  );
   const n = await db.query("SELECT COUNT(*)::int AS n FROM carbon_credits WHERE record_id=$1", [S.rec.id]);
   assert.equal(n.rows[0].n, 1);
   assert.equal((await admin().post(`/api/records/${S.rec.id}/carbon-estimate`)).status, 409, "no re-estimate after issuance");
@@ -151,8 +196,16 @@ test("8. credit issuance on-chain; duplicate issuance blocked in API and contrac
 test("9. ownership, transfer and retirement are enforced and traceable", async () => {
   const qty = Number(S.credit.amount_tonnes);
   const cid = S.credit.id;
-  assert.equal((await env.as("fieldB").post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: 1 })).status, 409, "non-holder cannot transfer");
-  assert.equal((await fieldA().post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: qty + 1 })).status, 409, "cannot exceed balance");
+  assert.equal(
+    (await env.as("fieldB").post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: 1 })).status,
+    409,
+    "non-holder cannot transfer"
+  );
+  assert.equal(
+    (await fieldA().post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: qty + 1 })).status,
+    409,
+    "cannot exceed balance"
+  );
   assert.equal((await fieldA().post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: 0 })).status, 400);
   const t = await fieldA().post(`/api/credits/${cid}/transfer`, { toOrgId: env.orgs.buyer, amount: 5 });
   assert.equal(t.status, 201, JSON.stringify(t.body));
@@ -160,7 +213,10 @@ test("9. ownership, transfer and retirement are enforced and traceable", async (
   assert.equal(rt.status, 201, JSON.stringify(rt.body));
   assert.equal((await env.as("buyer").post(`/api/credits/${cid}/retire`, { amount: 99, reason: "too many credits" })).status, 409);
   const d = (await admin().get(`/api/credits/${cid}`)).body;
-  assert.deepEqual(d.events.map((e) => e.event_type), ["ISSUED", "TRANSFERRED", "RETIRED"]);
+  assert.deepEqual(
+    d.events.map((e) => e.event_type),
+    ["ISSUED", "TRANSFERRED", "RETIRED"]
+  );
   const byOrg = Object.fromEntries(d.balances.map((b) => [b.name, b]));
   assert.equal(byOrg["Test NGO A"].balance, qty - 5);
   assert.equal(byOrg["Test Buyer"].balance, 3);
@@ -172,7 +228,13 @@ test("9. ownership, transfer and retirement are enforced and traceable", async (
 test("10. blockchain registry + public verification are consistent", async () => {
   const tx = (await admin().get(`/api/chain/transactions?projectId=${S.project.id}`)).body.transactions;
   const types = tx.map((t) => t.tx_type).reverse();
-  assert.deepEqual(types.slice(0, 5), ["PROJECT_REGISTERED", "RECORD_ANCHORED", "VERIFICATION_RECORDED", "CREDITS_ISSUED", "CREDITS_TRANSFERRED"]);
+  assert.deepEqual(types.slice(0, 5), [
+    "PROJECT_REGISTERED",
+    "RECORD_ANCHORED",
+    "VERIFICATION_RECORDED",
+    "CREDITS_ISSUED",
+    "CREDITS_TRANSFERRED",
+  ]);
   assert.ok(tx.every((t) => /^0x[0-9a-f]{64}$/.test(t.tx_hash) && t.block_num >= 0 && t.status === "CONFIRMED"));
   const st0 = (await env.anon.get("/api/chain/status")).body;
   const pub = await env.anon.get(`/api/public/verify/${S.rec.code}`);
@@ -188,7 +250,10 @@ test("10. blockchain registry + public verification are consistent", async () =>
   assert.equal(byBatch.code, S.rec.code);
   assert.equal(byBatch.credit.quantity, Number(S.credit.amount_tonnes));
   assert.equal(byBatch.network.chainId, st0.chainId);
-  assert.deepEqual(byBatch.events.map((e) => e.event_type), ["ISSUED", "TRANSFERRED", "RETIRED"]);
+  assert.deepEqual(
+    byBatch.events.map((e) => e.event_type),
+    ["ISSUED", "TRANSFERRED", "RETIRED"]
+  );
   const st = (await env.anon.get("/api/chain/status")).body;
   assert.equal(st.ready, true);
   assert.equal(st.totalIssued - baseIssued, Number(S.credit.amount_tonnes), "on-chain supply grew by exactly this issuance");
@@ -206,7 +271,20 @@ test("11. tampering with a stored record is detected by public verification", as
 test("12. audit trail covers the lifecycle with actor, role, status change and tx hash", async () => {
   const a = (await admin().get(`/api/audit?recordId=${S.rec.id}&limit=200`)).body.entries.reverse();
   const actions = a.map((e) => e.action);
-  for (const x of ["RECORD_CREATED", "EVIDENCE_UPLOADED", "RECORD_SUBMITTED", "RECORD_ANCHORED", "REVIEW_STARTED", "EVIDENCE_REVIEWED", "RECORD_VERIFIED", "CARBON_CALCULATED", "NCCR_APPROVED", "CREDITS_ISSUED", "CREDITS_TRANSFERRED", "CREDITS_RETIRED"])
+  for (const x of [
+    "RECORD_CREATED",
+    "EVIDENCE_UPLOADED",
+    "RECORD_SUBMITTED",
+    "RECORD_ANCHORED",
+    "REVIEW_STARTED",
+    "EVIDENCE_REVIEWED",
+    "RECORD_VERIFIED",
+    "CARBON_CALCULATED",
+    "NCCR_APPROVED",
+    "CREDITS_ISSUED",
+    "CREDITS_TRANSFERRED",
+    "CREDITS_RETIRED",
+  ])
     assert.ok(actions.includes(x), `audit contains ${x}`);
   const ver = a.find((e) => e.action === "RECORD_VERIFIED");
   assert.equal(ver.actor_role, "VERIFIER");
@@ -230,10 +308,20 @@ test("13. NEEDS_REVISION loop: revise, resubmit, re-anchor, verify", async () =>
   };
   const rec = await mk();
   assert.equal((await verifier().post(`/api/records/${rec.id}/decision`, { decision: "NEEDS_REVISION" })).status, 400, "comments required");
-  const nr = await verifier().post(`/api/records/${rec.id}/decision`, { decision: "NEEDS_REVISION", comments: "Please add canopy transect photo." });
+  const nr = await verifier().post(`/api/records/${rec.id}/decision`, {
+    decision: "NEEDS_REVISION",
+    comments: "Please add canopy transect photo.",
+  });
   assert.equal(nr.body.record.status, "NEEDS_REVISION");
   assert.equal((await chain.getRecord(bytes32Id("record", rec.uuid))).status, "NEEDS_REVISION");
-  const upd = await fieldA().put(`/api/records/${rec.id}`, recordBody(S.project.id, { activityDate: "2026-07-01", areaHa: 31, observations: "Revised: added transect photo and corrected plot area." }));
+  const upd = await fieldA().put(
+    `/api/records/${rec.id}`,
+    recordBody(S.project.id, {
+      activityDate: "2026-07-01",
+      areaHa: 31,
+      observations: "Revised: added transect photo and corrected plot area.",
+    })
+  );
   assert.equal(upd.status, 200);
   await fieldA().upload({ projectId: S.project.id, recordId: rec.id, kind: "FIELD_PHOTO", captureDate: "2026-07-01" });
   const re = await fieldA().post(`/api/records/${rec.id}/submit`);
@@ -248,7 +336,11 @@ test("13. NEEDS_REVISION loop: revise, resubmit, re-anchor, verify", async () =>
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   // second estimate for same project deducts credits already issued (incremental, no double counting)
   const c2 = (await verifier().post(`/api/records/${rec.id}/carbon-estimate`)).body.calculation;
-  assert.equal(c2.period_start.slice(0, 10), "2026-06-01", "the next assessment starts where the issued one ended (no period is counted twice)");
+  assert.equal(
+    c2.period_start.slice(0, 10),
+    "2026-06-01",
+    "the next assessment starts where the issued one ended (no period is counted twice)"
+  );
   assert.equal(c2.inputs.periodStart, "2026-06-01");
   assert.ok(c2.result.centralTCO2e > 0 && c2.result.periodYears < 0.1);
 });
@@ -258,7 +350,10 @@ test("14. REJECTED is terminal and yields no credits", async () => {
   await fieldA().upload({ projectId: S.project.id, recordId: r.body.record.id, kind: "FIELD_PHOTO", captureDate: "2026-08-01" });
   await fieldA().post(`/api/records/${r.body.record.id}/submit`);
   await verifier().post(`/api/records/${r.body.record.id}/start-review`);
-  const d = await verifier().post(`/api/records/${r.body.record.id}/decision`, { decision: "REJECTED", comments: "Photos do not match claimed plot." });
+  const d = await verifier().post(`/api/records/${r.body.record.id}/decision`, {
+    decision: "REJECTED",
+    comments: "Photos do not match claimed plot.",
+  });
   assert.equal(d.body.record.status, "REJECTED");
   assert.equal((await fieldA().post(`/api/records/${r.body.record.id}/submit`)).status, 409);
   assert.equal((await verifier().post(`/api/records/${r.body.record.id}/carbon-estimate`)).status, 409);

@@ -36,6 +36,10 @@ jobs:
       - name: Run Smart Contract Test Suite
         run: npx hardhat test
 
+      # The contract is published, so its source stays as it is: rules about style and gas are off in blockchain/.solhint.json.
+      - name: Lint Solidity
+        run: npx --yes solhint@6.2.5 --max-warnings 0 "contracts/**/*.sol"
+
   backend:
     name: Backend Test Suite & Migrations
     runs-on: ubuntu-latest
@@ -100,6 +104,50 @@ jobs:
       - name: Lint JavaScript
         run: npx --yes eslint@10.17.0 --max-warnings 0 .
 
+      - name: Check the JavaScript formatting
+        run: npx --yes prettier@2.8.8 --check "**/*.js" "**/*.mjs"
+
+  browser:
+    name: Browser checks & website coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: testpassword123
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies, Chromium and axe
+        run: |
+          npm --prefix blockchain ci
+          npm --prefix backend ci
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.66.1 axe-core@4.11.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install chromium --with-deps
+
+      - name: Run the browser checks against the real server, database and local chain
+        shell: bash # pipefail: a failure must not be hidden by tee
+        env:
+          DB_PASSWORD: testpassword123
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: |
+          npm run test:e2e | tee "$RUNNER_TEMP/browser.txt"
+          { echo '```'; grep -E '%  /js/|^Website code|^BROWSER E2E' "$RUNNER_TEMP/browser.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   android:
     name: Android Field App Build & Unit Tests
     runs-on: ubuntu-latest
@@ -127,6 +175,9 @@ jobs:
 
       - name: Build Android Debug APK
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Lint the Android app
+        run: ./gradlew lintDebug --no-daemon
 
   security:
     name: Security & Secret Scan

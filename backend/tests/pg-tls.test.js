@@ -16,15 +16,14 @@ const NEON_HOST = "ep-demo-pooler.ap-southeast-1.aws.neon.tech";
 const NEON_URI = (qs = "") => `postgresql://demo_user:placeholder_secret@${NEON_HOST}:5432/neondb${qs ? `?${qs}` : ""}`;
 
 function findOpenSsl() {
-  const candidates = [
-    "openssl",
-    "C:\\Program Files\\Git\\usr\\bin\\openssl.exe",
-  ];
+  const candidates = ["openssl", "C:\\Program Files\\Git\\usr\\bin\\openssl.exe"];
   for (const bin of candidates) {
     try {
       execFileSync(bin, ["version"], { stdio: "ignore" });
       return bin;
-    } catch { /* try next */ }
+    } catch {
+      /* try next */
+    }
   }
   return null;
 }
@@ -38,7 +37,7 @@ function makeTestCerts(dir, sanDns) {
   fs.writeFileSync(
     cnfFile,
     "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=BlueLedger-Test\n[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n",
-    "utf8",
+    "utf8"
   );
   const caKey = path.join(dir, "ca.key");
   const caCert = path.join(dir, "ca.crt");
@@ -47,16 +46,48 @@ function makeTestCerts(dir, sanDns) {
   const srvCert = path.join(dir, "srv.crt");
   const extFile = path.join(dir, "ext.cnf");
   fs.writeFileSync(extFile, `subjectAltName=DNS:${sanDns}\nbasicConstraints=CA:FALSE\n`, "utf8");
-  execFileSync(openssl, ["req", "-x509", "-config", cnfFile, "-extensions", "v3_ca", "-newkey", "rsa:2048", "-nodes", "-keyout", caKey, "-out", caCert, "-days", "1", "-subj", "/CN=BlueLedger-Test-CA"], { stdio: "ignore", env });
-  execFileSync(openssl, ["req", "-config", cnfFile, "-newkey", "rsa:2048", "-nodes", "-keyout", srvKey, "-out", srvCsr, "-subj", `/CN=${sanDns}`], { stdio: "ignore", env });
-  execFileSync(openssl, ["x509", "-req", "-in", srvCsr, "-CA", caCert, "-CAkey", caKey, "-CAcreateserial", "-out", srvCert, "-days", "1", "-extfile", extFile], { stdio: "ignore", env });
+  execFileSync(
+    openssl,
+    [
+      "req",
+      "-x509",
+      "-config",
+      cnfFile,
+      "-extensions",
+      "v3_ca",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-keyout",
+      caKey,
+      "-out",
+      caCert,
+      "-days",
+      "1",
+      "-subj",
+      "/CN=BlueLedger-Test-CA",
+    ],
+    { stdio: "ignore", env }
+  );
+  execFileSync(
+    openssl,
+    ["req", "-config", cnfFile, "-newkey", "rsa:2048", "-nodes", "-keyout", srvKey, "-out", srvCsr, "-subj", `/CN=${sanDns}`],
+    { stdio: "ignore", env }
+  );
+  execFileSync(
+    openssl,
+    ["x509", "-req", "-in", srvCsr, "-CA", caCert, "-CAkey", caKey, "-CAcreateserial", "-out", srvCert, "-days", "1", "-extfile", extFile],
+    { stdio: "ignore", env }
+  );
   return { ca: fs.readFileSync(caCert), key: fs.readFileSync(srvKey), cert: fs.readFileSync(srvCert) };
 }
 
 function withTlsServer({ key, cert }, fn) {
   return new Promise((resolve, reject) => {
     const server = tls.createServer({ key, cert }, (socket) => socket.end("ok"));
-    server.on("tlsClientError", () => { /* expected during negative tests */ });
+    server.on("tlsClientError", () => {
+      /* expected during negative tests */
+    });
     server.listen(0, "127.0.0.1", async () => {
       try {
         const { port } = server.address();
@@ -128,7 +159,7 @@ test("3. Invalid (untrusted) TLS certificate is rejected fail-closed", async () 
     await withTlsServer({ key, cert }, async (port) => {
       await assert.rejects(
         () => connectTls({ port, servername: NEON_HOST, ssl: cfg.ssl }),
-        (err) => ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT"].includes(err.code),
+        (err) => ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT"].includes(err.code)
       );
     });
   } finally {
@@ -147,7 +178,7 @@ test("4. TLS hostname mismatch is rejected while matching SAN succeeds", async (
       // Negative check: mismatched hostname fails closed
       await assert.rejects(
         () => connectTls({ port, servername: "wrong-host.example.test", ssl: { ...cfg.ssl, ca } }),
-        (err) => err.code === "ERR_TLS_CERT_ALTNAME_INVALID",
+        (err) => err.code === "ERR_TLS_CERT_ALTNAME_INVALID"
       );
     });
   } finally {
@@ -194,10 +225,7 @@ test("6. Localhost development behavior stays separated from remote TLS policy",
   }
   const remoteHost = buildPgConnectionConfig({ DB_HOST: NEON_HOST, DB_NAME: "neondb" });
   assert.deepEqual(remoteHost.ssl, { rejectUnauthorized: true, minVersion: "TLSv1.2" });
-  assert.throws(
-    () => buildPgConnectionConfig({ DB_HOST: NEON_HOST, DB_SSL: "false" }),
-    /DB_SSL=false is not allowed for remote hosts/,
-  );
+  assert.throws(() => buildPgConnectionConfig({ DB_HOST: NEON_HOST, DB_SSL: "false" }), /DB_SSL=false is not allowed for remote hosts/);
   const ipv6Local = buildPgConnectionConfig({ DB_HOST: "::1" });
   assert.equal(ipv6Local.ssl, undefined);
 });
@@ -215,12 +243,20 @@ test("6b. DB_SSL=false turns TLS off for a container name only, never for a remo
 
 test("6c. Only the project's own Vercel site uses the hosted API; other copies use their own address", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "frontend", "js", "config.js"), "utf8");
-  const base = (hostname) => { const window = { location: { hostname } }; new Function("window", src)(window); return window.__API_BASE__; };
+  const base = (hostname) => {
+    const window = { location: { hostname } };
+    new Function("window", src)(window);
+    return window.__API_BASE__;
+  };
   assert.equal(base("blueledger-nine.vercel.app"), "https://blueledger-backend-ihtb.onrender.com");
-  for (const h of ["localhost", "127.0.0.1", "192.168.1.20", "registry.example.org", "blueledger-backend-ihtb.onrender.com"]) assert.equal(base(h), undefined, h);
+  for (const h of ["localhost", "127.0.0.1", "192.168.1.20", "registry.example.org", "blueledger-backend-ihtb.onrender.com"])
+    assert.equal(base(h), undefined, h);
   // The Android release build must reach the same server.
   for (const f of ["build.gradle", "src/main/java/org/bluecarbon/mrv/data/api/ServerConfig.kt"])
-    assert.ok(fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", f), "utf8").includes(`"${base("blueledger-nine.vercel.app")}/"`), f);
+    assert.ok(
+      fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", f), "utf8").includes(`"${base("blueledger-nine.vercel.app")}/"`),
+      f
+    );
 });
 
 test("7. Application config.js and database/migrate.js share identical TLS policy (and migrate.js needs no JWT_SECRET)", async () => {
@@ -240,14 +276,19 @@ test("7. Application config.js and database/migrate.js share identical TLS polic
     // Confirm migrate.js succeeds even with JWT_SECRET deleted and captures identical pool options
     delete process.env.JWT_SECRET;
     delete require.cache[migPath];
-    console.log = (m) => { logged += String(m); };
+    console.log = (m) => {
+      logged += String(m);
+    };
     const fakePool = {
       query: async () => ({ rows: [{ 1: 1 }] }),
       connect: async () => ({ query: async () => ({}), release: () => {} }),
       end: async () => {},
     };
     const origPool = require("pg").Pool;
-    require("pg").Pool = function (opts) { capturedPoolOpts = opts; return fakePool; };
+    require("pg").Pool = function (opts) {
+      capturedPoolOpts = opts;
+      return fakePool;
+    };
     try {
       const { migrate } = require(migPath);
       await migrate();
@@ -284,12 +325,12 @@ test("8. Conflicting/insecure SSL query parameters on remote URLs fail closed wi
     assert.throws(
       () => buildPgConnectionConfig({ DATABASE_URL: NEON_URI(qs) }),
       (err) => re.test(err.message) && !err.message.includes("placeholder_secret") && !err.message.includes("demo_user"),
-      qs,
+      qs
     );
   }
   assert.throws(
     () => buildPgConnectionConfig({ DATABASE_URL: NEON_URI("sslmode=verify-full"), DB_SSL: "false" }),
-    (err) => /DB_SSL=false/.test(err.message) && !err.message.includes("placeholder_secret"),
+    (err) => /DB_SSL=false/.test(err.message) && !err.message.includes("placeholder_secret")
   );
 });
 
