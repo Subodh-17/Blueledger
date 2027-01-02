@@ -36,6 +36,7 @@ jobs:
       - name: Run Smart Contract Test Suite
         run: npx hardhat test
 
+      # The contract is published, so its source stays as it is: rules about style and gas are off in blockchain/.solhint.json.
       - name: Lint Solidity
         run: npx --yes solhint@6.2.5 --max-warnings 0 "contracts/**/*.sol"
 
@@ -135,7 +136,7 @@ jobs:
         run: |
           npm --prefix blockchain ci
           npm --prefix backend ci
-          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.58.2 axe-core@4.11.1
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.66.1 axe-core@4.11.1
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install chromium --with-deps
 
       - name: Run the browser checks against the real server, database and local chain
