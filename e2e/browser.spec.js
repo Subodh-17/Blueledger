@@ -299,8 +299,10 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
       await ap.selectOption("#groupBy", "ecosystem");
       await ap.click("form[data-form=filters] button[type=submit]");
       await ap.waitForFunction(() => location.hash.includes("groupBy=ecosystem"));
-      await ap.waitForSelector("#main table", { timeout: 15000 });
-      await ap.waitForLoadState("networkidle");
+      // The tables of the old grouping stay on the page until the new ones arrive.
+      await ap.waitForFunction(() => /^Ecosystem/.test(document.querySelector("#main table th")?.textContent.trim() || ""), null, {
+        timeout: 15000,
+      });
       check("changing the grouping reloads the tables", /Ecosystem/.test(await text(ap)) && (await ap.locator("#main table").count()) >= 4);
       const [dl] = await Promise.all([ap.waitForEvent("download", { timeout: 15000 }), ap.click("[data-action=download-csv]")]);
       const csv = fs.readFileSync(await dl.path(), "utf8");
