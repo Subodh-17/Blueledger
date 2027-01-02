@@ -12,7 +12,13 @@ const C = require("./common");
 const geo = require("./geo");
 
 const ECOSYSTEMS = ["MANGROVE", "SEAGRASS", "SALT_MARSH"];
-const RESTORATION_TYPES = ["MANGROVE_PLANTATION", "HYDROLOGICAL_RESTORATION", "SEAGRASS_TRANSPLANT", "SALT_MARSH_REVEGETATION", "NATURAL_REGENERATION_PROTECTION"];
+const RESTORATION_TYPES = [
+  "MANGROVE_PLANTATION",
+  "HYDROLOGICAL_RESTORATION",
+  "SEAGRASS_TRANSPLANT",
+  "SALT_MARSH_REVEGETATION",
+  "NATURAL_REGENERATION_PROTECTION",
+];
 const ORG_TYPES = ["REGULATOR", "NGO", "COMMUNITY", "PANCHAYAT", "RESEARCH", "VERIFICATION_BODY", "CREDIT_HOLDER"];
 
 const PROJECT_COLS = `p.*, o.name AS organization_name, o.org_type,
@@ -21,7 +27,14 @@ const PROJECT_COLS = `p.*, o.name AS organization_name, o.org_type,
   (SELECT MAX(r.activity_date) FROM monitoring_records r WHERE r.project_id=p.id AND r.status <> 'DRAFT') AS last_monitoring_date`;
 const PROJECT_FROM = "FROM projects p LEFT JOIN organizations o ON o.id=p.organization_id";
 const PROJECT_SELECT = `SELECT ${PROJECT_COLS} ${PROJECT_FROM}`;
-const SORTS = { code: { sql: "p.code", dir: "ASC" }, name: { sql: "lower(p.name)", dir: "ASC" }, area: { sql: "p.area_hectares" }, updated: { sql: "p.updated_at" }, created: { sql: "p.created_at" }, issued: { sql: "credits_issued" } };
+const SORTS = {
+  code: { sql: "p.code", dir: "ASC" },
+  name: { sql: "lower(p.name)", dir: "ASC" },
+  area: { sql: "p.area_hectares" },
+  updated: { sql: "p.updated_at" },
+  created: { sql: "p.created_at" },
+  issued: { sql: "credits_issued" },
+};
 
 async function create(actor, body) {
   const v = validator();
@@ -41,18 +54,23 @@ async function create(actor, body) {
   const methodologyVersion = body.methodologyVersion || (dataOrigin === "ILLUSTRATIVE" ? defs.DEFAULT_ILLUSTRATIVE : defs.DEFAULT_REAL);
   const mdef = defs.get(methodologyVersion);
   if (!mdef) v.errors.methodologyVersion = "unknown methodology version";
-  else if (mdef.illustrativeOnly && dataOrigin !== "ILLUSTRATIVE") v.errors.methodologyVersion = "the illustrative method can only be used for projects marked illustrative";
+  else if (mdef.illustrativeOnly && dataOrigin !== "ILLUSTRATIVE")
+    v.errors.methodologyVersion = "the illustrative method can only be used for projects marked illustrative";
   else if (!mdef.illustrativeOnly) {
     if (!revegetationMethod) v.errors.revegetationMethod = "required for this methodology (planted or natural recolonisation)";
-    if (ecosystemType === "MANGROVE" && !["TROPICAL_WET", "TROPICAL_DRY", "SUBTROPICAL"].includes(climateRegion)) v.errors.climateRegion = "required for mangrove projects (tropical wet, tropical dry or subtropical)";
+    if (ecosystemType === "MANGROVE" && !["TROPICAL_WET", "TROPICAL_DRY", "SUBTROPICAL"].includes(climateRegion))
+      v.errors.climateRegion = "required for mangrove projects (tropical wet, tropical dry or subtropical)";
   }
   let geometry = null;
   if (body.geometry != null) {
     const g = body.geometry;
     const check = g.type === "Polygon" ? geo.validate(JSON.stringify({ type: g.type, coordinates: g.coordinates })) : null;
-    const problem = !check ? "must be a GeoJSON Polygon"
-      : check.errors[0]?.message
-      || (check.warnings.some((w) => w.code === "SELF_INTERSECTION_NOT_CHECKED") ? "boundary ring has too many positions to verify it does not cross itself (max 1500)" : null);
+    const problem = !check
+      ? "must be a GeoJSON Polygon"
+      : check.errors[0]?.message ||
+        (check.warnings.some((w) => w.code === "SELF_INTERSECTION_NOT_CHECKED")
+          ? "boundary ring has too many positions to verify it does not cross itself (max 1500)"
+          : null);
     if (problem) v.errors.geometry = problem;
     else {
       const mapped = geo.polygonHectares(g);
@@ -73,25 +91,55 @@ async function create(actor, body) {
       `INSERT INTO projects (owner_id, organization_id, name, description, region, location_text, latitude, longitude, area_hectares,
          ecosystem_type, restoration_type, start_date, geometry, data_origin, climate_region, revegetation_method, methodology_version)
        VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-      [actor.id, organizationId, name, description || null, region, latitude, longitude, areaHectares, ecosystemType, restorationType, startDate, geometry, dataOrigin, climateRegion || null, revegetationMethod || null, methodologyVersion]);
+      [
+        actor.id,
+        organizationId,
+        name,
+        description || null,
+        region,
+        latitude,
+        longitude,
+        areaHectares,
+        ecosystemType,
+        restorationType,
+        startDate,
+        geometry,
+        dataOrigin,
+        climateRegion || null,
+        revegetationMethod || null,
+        methodologyVersion,
+      ]
+    );
     const p = rows[0];
     const code = body.code && /^[A-Z0-9-]{4,40}$/.test(body.code) ? body.code : `BCP-${C.pad(p.id, 4)}`;
     await c.query("UPDATE projects SET code=$1 WHERE id=$2", [code, p.id]);
     p.code = code;
-    await audit.record(c, { actor, action: "PROJECT_CREATED", entityType: "project", entityId: p.id, projectId: p.id, newStatus: "ACTIVE",
-      details: { code, name, ecosystemType, areaHectares, organizationId } });
+    await audit.record(c, {
+      actor,
+      action: "PROJECT_CREATED",
+      entityType: "project",
+      entityId: p.id,
+      projectId: p.id,
+      newStatus: "ACTIVE",
+      details: { code, name, ecosystemType, areaHectares, organizationId },
+    });
     return p;
   });
 }
 
 async function list(actor, query = {}) {
-  const where = [], params = [];
-  const add = (sql, v) => { params.push(v); where.push(sql.replace("?", `$${params.length}`)); };
+  const where = [],
+    params = [];
+  const add = (sql, v) => {
+    params.push(v);
+    where.push(sql.replace("?", `$${params.length}`));
+  };
   if (actor.role === C.ROLES.FIELD) add("p.organization_id=?", actor.organization_id);
   if (query.q) add("(p.name ILIKE ? OR p.code ILIKE ? OR p.region ILIKE ?)".replaceAll("?", `$${params.length + 1}`), like(query.q));
   if (ECOSYSTEMS.includes(query.ecosystem)) add("p.ecosystem_type=?", query.ecosystem);
   if (["ACTIVE", "ON_HOLD", "CLOSED"].includes(query.status)) add("p.status=?", query.status);
-  if (["PENDING", "VERIFIED", "REJECTED", "NEEDS_REVISION"].includes(query.verification)) add("p.verification_status=?", query.verification);
+  if (["PENDING", "VERIFIED", "REJECTED", "NEEDS_REVISION"].includes(query.verification))
+    add("p.verification_status=?", query.verification);
   if (["NONE", "ELIGIBLE", "APPROVED", "ISSUED"].includes(query.creditStatus)) add("p.credit_status=?", query.creditStatus);
   if (Number(query.organizationId) > 0) add("p.organization_id=?", Number(query.organizationId));
   const pg = page.parse(query, SORTS, "code", "p.id");
@@ -106,17 +154,37 @@ async function detail(actor, id) {
   C.assertProjectAccess(actor, p);
   const q = async (sql) => (await db.query(sql, [id])).rows;
   const [records, evidence, verifications, calculations, credits, transactions, auditRows] = await Promise.all([
-    q(`SELECT r.*, u.name AS submitted_by_name FROM monitoring_records r JOIN users u ON u.id=r.submitted_by WHERE r.project_id=$1 ORDER BY r.id`),
+    q(
+      `SELECT r.*, u.name AS submitted_by_name FROM monitoring_records r JOIN users u ON u.id=r.submitted_by WHERE r.project_id=$1 ORDER BY r.id`
+    ),
     q(`SELECT e.id, e.code, e.record_id, e.kind, e.captured_at, e.latitude, e.longitude, e.sha256, e.ipfs_cid, e.processing_status, e.verification_status,
          e.ipfs_status, e.filename, e.data_origin, e.external_ref FROM evidence e WHERE e.project_id=$1 ORDER BY e.id`),
-    q(`SELECT v.*, u.name AS verifier_name FROM verification_records v JOIN users u ON u.id=v.verifier_id JOIN monitoring_records r ON r.id=v.record_id WHERE r.project_id=$1 ORDER BY v.id`),
+    q(
+      `SELECT v.*, u.name AS verifier_name FROM verification_records v JOIN users u ON u.id=v.verifier_id JOIN monitoring_records r ON r.id=v.record_id WHERE r.project_id=$1 ORDER BY v.id`
+    ),
     q(`SELECT * FROM carbon_calculations WHERE project_id=$1 ORDER BY id`),
     q(`SELECT * FROM carbon_credits WHERE project_id=$1 ORDER BY id`),
     q(`SELECT * FROM blockchain_transactions WHERE project_id=$1 ORDER BY id`),
     q(`SELECT * FROM audit_logs WHERE project_id=$1 ORDER BY id`),
   ]);
-  const [determinations, methodologyState] = [await methodology.listDeterminations(id), await methodology.approvalState(p.methodology_version || (p.data_origin === "ILLUSTRATIVE" ? defs.DEFAULT_ILLUSTRATIVE : defs.DEFAULT_REAL))];
-  return { project: p, records, evidence, verifications, calculations, credits, transactions, audit: auditRows, determinations, methodology: methodologyState };
+  const [determinations, methodologyState] = [
+    await methodology.listDeterminations(id),
+    await methodology.approvalState(
+      p.methodology_version || (p.data_origin === "ILLUSTRATIVE" ? defs.DEFAULT_ILLUSTRATIVE : defs.DEFAULT_REAL)
+    ),
+  ];
+  return {
+    project: p,
+    records,
+    evidence,
+    verifications,
+    calculations,
+    credits,
+    transactions,
+    audit: auditRows,
+    determinations,
+    methodology: methodologyState,
+  };
 }
 
 async function setStatus(actor, id, status, reason) {
@@ -125,8 +193,16 @@ async function setStatus(actor, id, status, reason) {
     const p = await C.getProject(c, id, { lock: true });
     if (p.status === status) return p;
     await c.query("UPDATE projects SET status=$1, updated_at=NOW() WHERE id=$2", [status, id]);
-    await audit.record(c, { actor, action: "PROJECT_STATUS_CHANGED", entityType: "project", entityId: id, projectId: id,
-      previousStatus: p.status, newStatus: status, details: { reason: reason || null } });
+    await audit.record(c, {
+      actor,
+      action: "PROJECT_STATUS_CHANGED",
+      entityType: "project",
+      entityId: id,
+      projectId: id,
+      previousStatus: p.status,
+      newStatus: status,
+      details: { reason: reason || null },
+    });
     return { ...p, status };
   });
 }

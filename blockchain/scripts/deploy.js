@@ -24,16 +24,26 @@ async function main() {
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
   console.log("Deployed at", address);
 
-  let verifiers = [], registrar = null;
+  let verifiers = [],
+    registrar = null;
   if (network.name === "localhost" || network.name === "hardhat") {
     verifiers = [signers[1].address, signers[3].address];
     registrar = signers[2].address;
   } else {
-    verifiers = (process.env.VERIFIER_ADDRESSES || "").split(",").map((s) => s.trim()).filter(Boolean);
+    verifiers = (process.env.VERIFIER_ADDRESSES || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     registrar = process.env.REGISTRAR_ADDRESS || null;
   }
-  for (const v of verifiers) { await (await reg.setVerifier(v, true)).wait(); console.log("  verifier role ->", v); }
-  if (registrar) { await (await reg.setRegistrar(registrar, true)).wait(); console.log("  registrar role ->", registrar); }
+  for (const v of verifiers) {
+    await (await reg.setVerifier(v, true)).wait();
+    console.log("  verifier role ->", v);
+  }
+  if (registrar) {
+    await (await reg.setRegistrar(registrar, true)).wait();
+    console.log("  registrar role ->", registrar);
+  }
 
   const artifact = await artifacts.readArtifact("BlueCarbonRegistry");
   const deployTx = reg.deploymentTransaction();
@@ -42,8 +52,14 @@ async function main() {
   const codeHash = ethers.keccak256(await ethers.provider.getCode(address));
   const out = {
     contract: "BlueCarbonRegistry",
-    address, chainId, network: network.name, deployBlock, codeHash,
-    admin: deployer.address, verifiers, registrar,
+    address,
+    chainId,
+    network: network.name,
+    deployBlock,
+    codeHash,
+    admin: deployer.address,
+    verifiers,
+    registrar,
     deployedAt: new Date().toISOString(),
     abi: artifact.abi,
   };
@@ -53,4 +69,7 @@ async function main() {
   console.log("Deployment file written:", file);
 }
 
-main().catch((e) => { console.error(e); process.exitCode = 1; });
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

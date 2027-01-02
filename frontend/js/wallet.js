@@ -5,8 +5,17 @@ export const walletAvailable = () => typeof window.ethereum?.request === "functi
 export async function signInWallet(tx) {
   if (!walletAvailable()) throw new Error("No wallet was found in this browser. Open this page in a browser with the holder's wallet.");
   const ask = async (method, params) => {
-    try { return await window.ethereum.request({ method, params }); }
-    catch (e) { const err = new Error(e?.code === 4001 ? "The request was declined in the wallet. Nothing was moved." : `The wallet reported: ${e?.message || "unknown error"}`); err.code = e?.code; throw err; }
+    try {
+      return await window.ethereum.request({ method, params });
+    } catch (e) {
+      const err = new Error(
+        e?.code === 4001
+          ? "The request was declined in the wallet. Nothing was moved."
+          : `The wallet reported: ${e?.message || "unknown error"}`
+      );
+      err.code = e?.code;
+      throw err;
+    }
   };
   const accounts = await ask("eth_requestAccounts");
   const from = (accounts || []).find((a) => a.toLowerCase() === tx.from.toLowerCase());

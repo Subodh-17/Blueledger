@@ -1,0 +1,13 @@
+**/node_modules
+android
+mobile
+blockchain/artifacts
+blockchain/cache
+**/package-lock.json
+*.md
+*.html
+*.css
+*.yml
+*.yaml
+*.json
+*.webmanifest

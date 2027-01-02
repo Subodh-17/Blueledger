@@ -29,7 +29,9 @@ async function waitUp(port, tries = 80) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}/api/v0/version`, { method: "POST", signal: AbortSignal.timeout(1500) });
       if (r.ok) return (await r.json()).Version;
-    } catch { /* not yet */ }
+    } catch {
+      /* not yet */
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
   return null;

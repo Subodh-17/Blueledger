@@ -6,7 +6,8 @@ function redact(v, depth = 0) {
   if (v == null || depth > 4) return v;
   if (typeof v === "string") return v.length > 500 ? v.slice(0, 500) + "…" : v;
   if (Array.isArray(v)) return v.slice(0, 20).map((x) => redact(x, depth + 1));
-  if (typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE.test(k) ? "[redacted]" : redact(x, depth + 1)]));
+  if (typeof v === "object")
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE.test(k) ? "[redacted]" : redact(x, depth + 1)]));
   return v;
 }
 function write(level, msg, fields) {
@@ -16,4 +17,11 @@ function write(level, msg, fields) {
 }
 /** For .catch(): the caller carries on, but the failure leaves a trace. */
 const failed = (msg, fields) => (e) => write("warn", msg, { ...fields, error: e?.message });
-module.exports = { redact, failed, debug: (m, f) => write("debug", m, f), info: (m, f) => write("info", m, f), warn: (m, f) => write("warn", m, f), error: (m, f) => write("error", m, f) };
+module.exports = {
+  redact,
+  failed,
+  debug: (m, f) => write("debug", m, f),
+  info: (m, f) => write("info", m, f),
+  warn: (m, f) => write("warn", m, f),
+  error: (m, f) => write("error", m, f),
+};

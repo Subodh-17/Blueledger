@@ -23,8 +23,14 @@ test("GET /health/live returns 200 {status:'ok'} with zero DB or RPC access and 
   const origFetch = global.fetch;
   let dbCalls = 0;
   let fetchCalls = 0;
-  db.query = async () => { dbCalls++; throw new Error("DB must not be called by /health/live"); };
-  global.fetch = async () => { fetchCalls++; throw new Error("RPC must not be called by /health/live"); };
+  db.query = async () => {
+    dbCalls++;
+    throw new Error("DB must not be called by /health/live");
+  };
+  global.fetch = async () => {
+    fetchCalls++;
+    throw new Error("RPC must not be called by /health/live");
+  };
   const server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   try {
@@ -55,7 +61,9 @@ test("existing GET /health preserves 200 when DB answers and 503 when DB is unav
     assert.equal(okJson.database, "connected");
     assert.ok(typeof okJson.ts === "string");
 
-    db.query = async () => { throw new Error("db down"); };
+    db.query = async () => {
+      throw new Error("db down");
+    };
     const fail = await request(server, "/health");
     assert.equal(fail.status, 503);
     const failJson = JSON.parse(fail.body);
