@@ -1,5 +1,15 @@
 // backend/src/utils/password.js — password policy for accounts created through the API.
-const COMMON = new Set(["password1234", "123456789012", "qwertyuiop12", "administrator", "letmein123456", "welcome12345", "iloveyou1234", "passw0rd1234", "changeme1234"]);
+const COMMON = new Set([
+  "password1234",
+  "123456789012",
+  "qwertyuiop12",
+  "administrator",
+  "letmein123456",
+  "welcome12345",
+  "iloveyou1234",
+  "passw0rd1234",
+  "changeme1234",
+]);
 function check(pw, { email = "", name = "" } = {}) {
   if (typeof pw !== "string") return "must be a string";
   if (pw.length < 12) return "must be at least 12 characters";

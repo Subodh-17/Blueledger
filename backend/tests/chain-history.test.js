@@ -5,20 +5,37 @@ const { ethers } = require("ethers");
 const { ChainService } = require("../src/services/chain");
 
 const ABI = ["event ProjectRegistered(bytes32 indexed projectId)", "event RoleChanged(string role, address indexed account, bool granted)"];
-const ADDRESS = "0x00000000000000000000000000000000000000c1", DEPLOYED = 5_000_000;
+const ADDRESS = "0x00000000000000000000000000000000000000c1",
+  DEPLOYED = 5_000_000;
 const iface = new ethers.Interface(ABI);
 const id = (n) => ethers.zeroPadValue(ethers.toBeHex(n), 32);
 
 /** Projects 0, 1, 2... were registered at the given blocks after deployment. */
 function serviceWith(offsets, age) {
-  const reads = [], chain = { latest: DEPLOYED + age, failAt: null };
-  const log = (blockNumber, index, { data, topics }) => ({ provider, address: ADDRESS, blockNumber, index, data, topics, transactionHash: id(blockNumber), blockHash: id(blockNumber), transactionIndex: 0, removed: false });
+  const reads = [],
+    chain = { latest: DEPLOYED + age, failAt: null };
+  const log = (blockNumber, index, { data, topics }) => ({
+    provider,
+    address: ADDRESS,
+    blockNumber,
+    index,
+    data,
+    topics,
+    transactionHash: id(blockNumber),
+    blockHash: id(blockNumber),
+    transactionIndex: 0,
+    removed: false,
+  });
   const provider = {
     getBlockNumber: async () => chain.latest,
     getLogs: async ({ fromBlock, toBlock }) => {
-      const from = Number(fromBlock), to = toBlock === "latest" ? chain.latest : Number(toBlock);
+      const from = Number(fromBlock),
+        to = toBlock === "latest" ? chain.latest : Number(toBlock);
       if (to - from > 10_000) throw new Error(`range ${to - from} exceeds limit of 10000`);
-      if (reads.length === chain.failAt) { chain.failAt = null; throw new Error("rate limited"); }
+      if (reads.length === chain.failAt) {
+        chain.failAt = null;
+        throw new Error("rate limited");
+      }
       reads.push([from, to]);
       return logs.filter((l) => l.blockNumber >= from && l.blockNumber <= to);
     },
@@ -27,7 +44,13 @@ function serviceWith(offsets, age) {
   const logs = offsets.map((o, i) => log(DEPLOYED + o, 0, iface.encodeEventLog("ProjectRegistered", [id(i)])));
   logs.push(log(DEPLOYED, 1, iface.encodeEventLog("RoleChanged", ["verifier", ADDRESS, true])));
   const s = new ChainService();
-  Object.assign(s, { ready: true, canRead: true, provider, deployBlock: DEPLOYED, readContract: new ethers.Contract(ADDRESS, ABI, provider) });
+  Object.assign(s, {
+    ready: true,
+    canRead: true,
+    provider,
+    deployBlock: DEPLOYED,
+    readContract: new ethers.Contract(ADDRESS, ABI, provider),
+  });
   return { s, reads, chain };
 }
 const blocks = (events) => events.map((e) => e.blockNumber - DEPLOYED);
@@ -37,7 +60,10 @@ test("a long history is read in pieces without a gap, a repeat or a missing even
   const { s, reads, chain } = serviceWith(offsets, 45_000);
   const found = await s.findEvents("ProjectRegistered");
   assert.deepEqual(blocks(found), offsets);
-  assert.deepEqual(found.map((e) => e.args.projectId), offsets.map((_, i) => id(i)));
+  assert.deepEqual(
+    found.map((e) => e.args.projectId),
+    offsets.map((_, i) => id(i))
+  );
   assert.equal(reads[0][0], DEPLOYED);
   assert.equal(reads.at(-1)[1], chain.latest);
   for (let i = 1; i < reads.length; i++) assert.equal(reads[i][0], reads[i - 1][1] + 1);
@@ -51,7 +77,10 @@ test("events are matched by name and indexed arguments", async () => {
   const { s } = serviceWith([10, 20_000, 30_000], 30_050);
   assert.deepEqual(blocks(await s.findEvents("ProjectRegistered", id(1))), [20_000]);
   assert.deepEqual(blocks(await s.findEvents("ProjectRegistered", id(9))), []);
-  assert.deepEqual((await s.findEvents("RoleChanged", null, ADDRESS)).map((e) => e.args.role), ["verifier"]);
+  assert.deepEqual(
+    (await s.findEvents("RoleChanged", null, ADDRESS)).map((e) => e.args.role),
+    ["verifier"]
+  );
   assert.equal((await s.findEvents("RoleChanged", null, ethers.ZeroAddress)).length, 0);
 });
 
@@ -63,7 +92,8 @@ test("the newest blocks are not remembered, because the network can still replac
 });
 
 test("a failed request is reported, and the next attempt goes on from there", async () => {
-  const offsets = [1, 15_000, 39_000], { s, reads, chain } = serviceWith(offsets, 40_000);
+  const offsets = [1, 15_000, 39_000],
+    { s, reads, chain } = serviceWith(offsets, 40_000);
   chain.failAt = 2;
   await assert.rejects(s.findEvents("ProjectRegistered"), /rate limited/);
   const done = reads.length;

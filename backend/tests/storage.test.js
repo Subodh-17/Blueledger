@@ -7,16 +7,24 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("inspect(): PNG dimensions, size and absence of embedded capture data", async () => {
   const m = await storage.inspect(PNG, "image/png");
-  assert.equal(m.width, 1); assert.equal(m.height, 1); assert.equal(m.sizeBytes, PNG.length);
-  assert.equal(m.embeddedCaptureTime, null); assert.equal(m.embeddedLatitude, null);
+  assert.equal(m.width, 1);
+  assert.equal(m.height, 1);
+  assert.equal(m.sizeBytes, PNG.length);
+  assert.equal(m.embeddedCaptureTime, null);
+  assert.equal(m.embeddedLatitude, null);
 });
 
 test("inspect(): JPEG dimensions are read from the frame header; missing EXIF is reported as absent, not invented", async () => {
   // SOI, APP0 stub, SOF0 (precision 8, height 480, width 640), EOI
-  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  const jpg = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x01, 0x01, 0x11, 0x00, 0xff,
+    0xd9,
+  ]);
   const m = await storage.inspect(jpg, "image/jpeg");
-  assert.equal(m.width, 640); assert.equal(m.height, 480);
-  assert.equal(m.embeddedLatitude, null); assert.equal(m.device, null);
+  assert.equal(m.width, 640);
+  assert.equal(m.height, 480);
+  assert.equal(m.embeddedLatitude, null);
+  assert.equal(m.device, null);
 });
 
 test("signatureOk(): signatures for every accepted type", () => {

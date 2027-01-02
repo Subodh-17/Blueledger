@@ -8,8 +8,14 @@ const cfg = require("../config").scan;
 function command(buf, { chunked = false } = {}) {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection({ host: cfg.host, port: cfg.port });
-    const chunks = []; let done = false;
-    const fin = (e, v) => { if (done) return; done = true; sock.destroy(); e ? reject(e) : resolve(v); };
+    const chunks = [];
+    let done = false;
+    const fin = (e, v) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      e ? reject(e) : resolve(v);
+    };
     sock.setTimeout(cfg.timeoutMs, () => fin(Object.assign(new Error("scanner timed out"), { code: "ETIMEDOUT" })));
     sock.on("error", (e) => fin(e));
     sock.on("data", (d) => chunks.push(d));
@@ -17,7 +23,12 @@ function command(buf, { chunked = false } = {}) {
     sock.on("connect", () => {
       if (!chunked) return sock.write(buf);
       sock.write("zINSTREAM\0");
-      for (let i = 0; i < buf.length; i += 65536) { const part = buf.subarray(i, Math.min(buf.length, i + 65536)); const len = Buffer.alloc(4); len.writeUInt32BE(part.length); sock.write(Buffer.concat([len, part])); }
+      for (let i = 0; i < buf.length; i += 65536) {
+        const part = buf.subarray(i, Math.min(buf.length, i + 65536));
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(part.length);
+        sock.write(Buffer.concat([len, part]));
+      }
       sock.write(Buffer.alloc(4)); // zero-length chunk terminates the stream
     });
   });
@@ -33,11 +44,22 @@ async function scan(buffer) {
     const m = reply.match(/^stream: (.+) FOUND$/);
     if (m) return { status: "INFECTED", engine: version, signature: m[1] };
     return { status: "SCAN_ERROR", engine: version, detail: reply.slice(0, 200) };
-  } catch (e) { return { status: "SCAN_UNAVAILABLE", detail: e.code || e.message }; }
+  } catch (e) {
+    return { status: "SCAN_UNAVAILABLE", detail: e.code || e.message };
+  }
 }
 async function health() {
   if (cfg.policy === "off") return { policy: cfg.policy, configured: false, reachable: null };
-  try { const pong = await command("zPING\0"); return { policy: cfg.policy, configured: true, reachable: pong === "PONG", engine: pong === "PONG" ? await command("zVERSION\0") : null }; }
-  catch (e) { return { policy: cfg.policy, configured: true, reachable: false, error: e.code || e.message }; }
+  try {
+    const pong = await command("zPING\0");
+    return {
+      policy: cfg.policy,
+      configured: true,
+      reachable: pong === "PONG",
+      engine: pong === "PONG" ? await command("zVERSION\0") : null,
+    };
+  } catch (e) {
+    return { policy: cfg.policy, configured: true, reachable: false, error: e.code || e.message };
+  }
 }
 module.exports = { scan, health, policy: () => cfg.policy };

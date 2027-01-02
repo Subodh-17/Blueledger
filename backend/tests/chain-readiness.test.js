@@ -8,10 +8,29 @@ const path = require("node:path");
 const { ethers } = require("ethers");
 
 const REQUIRED_FUNCTIONS = [
-  "admin", "registerProject", "anchorRecord", "reanchorRecord", "recordVerification", "issueCredits",
-  "transfer", "retire", "getRecord", "getProject", "batchBalanceOf", "setVerifier", "setRegistrar",
-  "isVerifier", "isRegistrar", "usedRef", "proposeAdmin", "acceptAdmin", "isBatchFrozen", "setBatchFrozen",
-  "cancelCredits", "batchCancelled", "totalCancelled",
+  "admin",
+  "registerProject",
+  "anchorRecord",
+  "reanchorRecord",
+  "recordVerification",
+  "issueCredits",
+  "transfer",
+  "retire",
+  "getRecord",
+  "getProject",
+  "batchBalanceOf",
+  "setVerifier",
+  "setRegistrar",
+  "isVerifier",
+  "isRegistrar",
+  "usedRef",
+  "proposeAdmin",
+  "acceptAdmin",
+  "isBatchFrozen",
+  "setBatchFrozen",
+  "cancelCredits",
+  "batchCancelled",
+  "totalCancelled",
 ];
 
 function loadFresh(envOverrides) {
@@ -121,7 +140,9 @@ test("unreachable RPC reports NOT_CONNECTED without leaking secret URL", async (
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bl-chain-"));
   const depFile = writeDeployment(dir);
   const origFetch = global.fetch;
-  global.fetch = async () => { throw new Error("ECONNREFUSED"); };
+  global.fetch = async () => {
+    throw new Error("ECONNREFUSED");
+  };
   const { svc, restore } = loadFresh({
     ...prodBase,
     DEPLOYMENT_FILE: depFile,
@@ -215,14 +236,17 @@ test("healthy configuration passes full codeHash, signer, and status validation"
   });
   // Inject minimal read methods matching contract ABI
   const origContract = ethers.Contract;
-  const { svc: s2, restore: r2 } = (() => { restore(); return loadFresh({
-    ...prodBase,
-    DEPLOYMENT_FILE: depFile,
-    ETH_RPC_URL: "https://rpc.example.test/v2/SUPER_SECRET",
-    CHAIN_ADMIN_PRIVATE_KEY: wallet.privateKey,
-    CHAIN_VERIFIER_PRIVATE_KEY: ethers.Wallet.createRandom().privateKey,
-    CHAIN_REGISTRAR_PRIVATE_KEY: ethers.Wallet.createRandom().privateKey,
-  }); })();
+  const { svc: s2, restore: r2 } = (() => {
+    restore();
+    return loadFresh({
+      ...prodBase,
+      DEPLOYMENT_FILE: depFile,
+      ETH_RPC_URL: "https://rpc.example.test/v2/SUPER_SECRET",
+      CHAIN_ADMIN_PRIVATE_KEY: wallet.privateKey,
+      CHAIN_VERIFIER_PRIVATE_KEY: ethers.Wallet.createRandom().privateKey,
+      CHAIN_REGISTRAR_PRIVATE_KEY: ethers.Wallet.createRandom().privateKey,
+    });
+  })();
   try {
     assert.ok(origContract);
     // Patch ABI with readContract views so status() works identically to live ABI
@@ -259,30 +283,53 @@ test("healthy configuration passes full codeHash, signer, and status validation"
 });
 
 test("a mistyped chain setting keeps the chain off instead of switching its check off", async () => {
-  for (const [name, value] of [["CHAIN_CONFIRMATIONS", "six"], ["TX_DROP_GRACE_MS", "2m"], ["EXPECTED_CHAIN_ID", "sepolia"], ["RPC_TIMEOUT_MS", "0"], ["CHAIN_MODE", "key"]]) {
+  for (const [name, value] of [
+    ["CHAIN_CONFIRMATIONS", "six"],
+    ["TX_DROP_GRACE_MS", "2m"],
+    ["EXPECTED_CHAIN_ID", "sepolia"],
+    ["RPC_TIMEOUT_MS", "0"],
+    ["CHAIN_MODE", "key"],
+  ]) {
     const { cfg, svc, restore } = loadFresh({ ETH_RPC_URL: "http://127.0.0.1:1", [name]: value });
     try {
       const st = await svc.init();
       assert.deepEqual([st.ready, st.canRead, st.canWrite, st.failedCheck], [false, false, false, "SETTINGS"], name);
       assert.match(st.error, new RegExp(`^${name} must be`));
       assert.ok(cfg.chain.confirmations >= 1 && cfg.chain.dropGraceMs >= 0, "never NaN");
-    } finally { restore(); }
+    } finally {
+      restore();
+    }
   }
 });
 
 test("status names the check that failed", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bl-chain-"));
-  const origFetch = global.fetch, chainIs = (id) => { global.fetch = async () => ({ ok: true, json: async () => ({ result: id }) }); };
-  const failed = async (overrides) => { const { svc, restore } = loadFresh({ ...prodBase, ETH_RPC_URL: "https://rpc.example.test/", ...overrides }); try { return (await svc.init()).failedCheck; } finally { restore(); } };
+  const origFetch = global.fetch,
+    chainIs = (id) => {
+      global.fetch = async () => ({ ok: true, json: async () => ({ result: id }) });
+    };
+  const failed = async (overrides) => {
+    const { svc, restore } = loadFresh({ ...prodBase, ETH_RPC_URL: "https://rpc.example.test/", ...overrides });
+    try {
+      return (await svc.init()).failedCheck;
+    } finally {
+      restore();
+    }
+  };
   try {
     const good = writeDeployment(dir);
     assert.equal(await failed({ DEPLOYMENT_FILE: undefined }), "DEPLOYMENT_FILE");
-    global.fetch = async () => { throw new Error("ECONNREFUSED"); };
+    global.fetch = async () => {
+      throw new Error("ECONNREFUSED");
+    };
     assert.equal(await failed({ DEPLOYMENT_FILE: good }), "RPC");
     chainIs("0x1");
     assert.equal(await failed({ DEPLOYMENT_FILE: good }), "CHAIN_ID");
     assert.equal(await failed({ DEPLOYMENT_FILE: writeDeployment(dir, { abi: [] }) }), "ABI");
-  } finally { global.fetch = origFetch; fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    global.fetch = origFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a provider that starts refusing requests does not put its access key into the public status", async () => {
@@ -290,23 +337,48 @@ test("a provider that starts refusing requests does not put its access key into 
   let refuse = false;
   const server = require("node:http").createServer((req, res) => {
     let body = "";
-    req.on("data", (d) => { body += d; }).on("end", () => {
-      if (refuse) { res.writeHead(402); return res.end("daily limit reached"); }
-      const reply = ({ id, method }) => ({ jsonrpc: "2.0", id, result: method === "eth_chainId" ? "0xaa36a7" : method === "eth_getCode" ? "0x6001" : ethers.ZeroHash });
-      const q = JSON.parse(body); res.end(JSON.stringify(Array.isArray(q) ? q.map(reply) : reply(q)));
-    });
+    req
+      .on("data", (d) => {
+        body += d;
+      })
+      .on("end", () => {
+        if (refuse) {
+          res.writeHead(402);
+          return res.end("daily limit reached");
+        }
+        const reply = ({ id, method }) => ({
+          jsonrpc: "2.0",
+          id,
+          result: method === "eth_chainId" ? "0xaa36a7" : method === "eth_getCode" ? "0x6001" : ethers.ZeroHash,
+        });
+        const q = JSON.parse(body);
+        res.end(JSON.stringify(Array.isArray(q) ? q.map(reply) : reply(q)));
+      });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const read = (name, type) => ({ type: "function", name, inputs: [], outputs: [{ type }], stateMutability: "view" });
-  const abi = [read("admin", "address"), ...["name", "symbol", "totalIssued", "totalRetired"].map((n) => read(n, "uint256")),
-    ...REQUIRED_FUNCTIONS.filter((n) => n !== "admin").map((name) => ({ type: "function", name, inputs: [], outputs: [] }))];
-  const { svc, restore } = loadFresh({ ...prodBase, ETH_RPC_URL: `http://127.0.0.1:${server.address().port}/v3/SECRETKEY123`, DEPLOYMENT_FILE: writeDeployment(dir, { abi }) });
+  const abi = [
+    read("admin", "address"),
+    ...["name", "symbol", "totalIssued", "totalRetired"].map((n) => read(n, "uint256")),
+    ...REQUIRED_FUNCTIONS.filter((n) => n !== "admin").map((name) => ({ type: "function", name, inputs: [], outputs: [] })),
+  ];
+  const { svc, restore } = loadFresh({
+    ...prodBase,
+    ETH_RPC_URL: `http://127.0.0.1:${server.address().port}/v3/SECRETKEY123`,
+    DEPLOYMENT_FILE: writeDeployment(dir, { abi }),
+  });
   try {
-    await svc.init(); assert.equal(svc.canRead, true, svc.error);
+    await svc.init();
+    assert.equal(svc.canRead, true, svc.error);
     refuse = true;
     const status = await svc.status();
-    assert.equal(status.failedCheck, "RPC"); assert.match(status.error, /402/);
+    assert.equal(status.failedCheck, "RPC");
+    assert.match(status.error, /402/);
     assert.doesNotMatch(JSON.stringify(status), /SECRETKEY123/);
     await assert.rejects(svc.nonceOf(ethers.ZeroAddress), (e) => !/SECRETKEY123/.test(e.message));
-  } finally { restore(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    restore();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

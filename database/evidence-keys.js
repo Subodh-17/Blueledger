@@ -16,9 +16,21 @@ async function main([command, id]) {
   if (command === "rotate") {
     const out = await evidence.rewrapAll(db);
     console.log(`Moved ${out.rewrapped}, already current ${out.skipped}, failed ${out.failed.length}`);
-    if (out.failed.length) throw new Error(`Keep EVIDENCE_KEK_PREVIOUS: these files still need it: ${out.failed.map((f) => f.id).join(", ")}`);
+    if (out.failed.length)
+      throw new Error(`Keep EVIDENCE_KEK_PREVIOUS: these files still need it: ${out.failed.map((f) => f.id).join(", ")}`);
   }
   console.log(`New files: ${evidence.problem() || (evidence.enabled() ? "encrypted" : "stored unencrypted")}`);
-  for (const r of (await db.query("SELECT COALESCE(enc_key_id, 'not encrypted') AS key, COUNT(*)::int AS files FROM evidence WHERE storage_uri IS NOT NULL GROUP BY 1 ORDER BY 1")).rows) console.log(`${r.key}: ${r.files}`);
+  for (const r of (
+    await db.query(
+      "SELECT COALESCE(enc_key_id, 'not encrypted') AS key, COUNT(*)::int AS files FROM evidence WHERE storage_uri IS NOT NULL GROUP BY 1 ORDER BY 1"
+    )
+  ).rows)
+    console.log(`${r.key}: ${r.files}`);
 }
-main(process.argv.slice(2)).then(() => process.exit(0), (e) => { console.error("Not done:", e.message); process.exit(1); });
+main(process.argv.slice(2)).then(
+  () => process.exit(0),
+  (e) => {
+    console.error("Not done:", e.message);
+    process.exit(1);
+  }
+);

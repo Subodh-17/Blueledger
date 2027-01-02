@@ -87,11 +87,12 @@ describe("BlueCarbonRegistry", function () {
     it("anchors a record and refuses duplicates / unknown projects", async () => {
       await reg.connect(registrar).registerProject(P, H("m"));
       await expect(reg.connect(registrar).anchorRecord(P, R, H("c"), H("e")))
-        .to.emit(reg, "RecordAnchored").withArgs(R, P, H("c"), H("e"), 1);
-      await expect(reg.connect(registrar).anchorRecord(P, R, H("c2"), H("e")))
-        .to.be.revertedWith("Record already anchored");
-      await expect(reg.connect(registrar).anchorRecord(id("project:none"), id("record:x"), H("c"), H("e")))
-        .to.be.revertedWith("Project not found");
+        .to.emit(reg, "RecordAnchored")
+        .withArgs(R, P, H("c"), H("e"), 1);
+      await expect(reg.connect(registrar).anchorRecord(P, R, H("c2"), H("e"))).to.be.revertedWith("Record already anchored");
+      await expect(reg.connect(registrar).anchorRecord(id("project:none"), id("record:x"), H("c"), H("e"))).to.be.revertedWith(
+        "Project not found"
+      );
     });
     it("cannot anchor into an inactive project", async () => {
       await reg.connect(registrar).registerProject(P, H("m"));
@@ -107,8 +108,9 @@ describe("BlueCarbonRegistry", function () {
       await expect(reg.connect(registrar).recordVerification(R, Decision.VERIFIED, H("v"))).to.be.revertedWith("Only verifier");
       await reg.connect(verifier).recordVerification(R, Decision.VERIFIED, H("v"));
       expect((await reg.getRecord(R)).status).to.equal(Status.VERIFIED);
-      await expect(reg.connect(verifier).recordVerification(R, Decision.REJECTED, H("v2")))
-        .to.be.revertedWith("Record not awaiting verification");
+      await expect(reg.connect(verifier).recordVerification(R, Decision.REJECTED, H("v2"))).to.be.revertedWith(
+        "Record not awaiting verification"
+      );
     });
     it("rejected is terminal", async () => {
       await anchored();
@@ -121,7 +123,8 @@ describe("BlueCarbonRegistry", function () {
       await anchored();
       await reg.connect(verifier).recordVerification(R, Decision.NEEDS_REVISION, H("v"));
       await expect(reg.connect(registrar).reanchorRecord(R, H("c2"), H("e2")))
-        .to.emit(reg, "RecordAnchored").withArgs(R, P, H("c2"), H("e2"), 2);
+        .to.emit(reg, "RecordAnchored")
+        .withArgs(R, P, H("c2"), H("e2"), 2);
       await reg.connect(verifier).recordVerification(R, Decision.VERIFIED, H("v2"));
       expect((await reg.getRecord(R)).status).to.equal(Status.VERIFIED);
       expect((await reg.getRecord(R)).revision).to.equal(2);
@@ -141,7 +144,8 @@ describe("BlueCarbonRegistry", function () {
     it("issues to the holder and updates supply", async () => {
       await verified();
       await expect(reg.issueCredits(R, 120, H("est"), holder.address))
-        .to.emit(reg, "CreditsIssued").withArgs(R, P, holder.address, 120, H("est"));
+        .to.emit(reg, "CreditsIssued")
+        .withArgs(R, P, holder.address, 120, H("est"));
       expect(await reg.balanceOf(holder.address)).to.equal(120);
       expect(await reg.batchBalanceOf(R, holder.address)).to.equal(120);
       expect(await reg.totalIssued()).to.equal(120);
@@ -176,7 +180,8 @@ describe("BlueCarbonRegistry", function () {
     it("transfers per batch and guards balances", async () => {
       await issued(100);
       await expect(reg.connect(holder).transfer(R, buyer.address, 40, REF("t1")))
-        .to.emit(reg, "CreditsTransferred").withArgs(R, holder.address, buyer.address, 40, REF("t1"));
+        .to.emit(reg, "CreditsTransferred")
+        .withArgs(R, holder.address, buyer.address, 40, REF("t1"));
       expect(await reg.batchBalanceOf(R, holder.address)).to.equal(60);
       expect(await reg.batchBalanceOf(R, buyer.address)).to.equal(40);
       await expect(reg.connect(holder).transfer(R, buyer.address, 61, REF("t2"))).to.be.revertedWith("Insufficient batch balance");
@@ -186,7 +191,8 @@ describe("BlueCarbonRegistry", function () {
     it("retires credits permanently", async () => {
       await issued(100);
       await expect(reg.connect(holder).retire(R, 30, "test retirement", REF("r1")))
-        .to.emit(reg, "CreditsRetired").withArgs(R, holder.address, 30, "test retirement", REF("r1"));
+        .to.emit(reg, "CreditsRetired")
+        .withArgs(R, holder.address, 30, "test retirement", REF("r1"));
       expect(await reg.balanceOf(holder.address)).to.equal(70);
       expect(await reg.totalRetired()).to.equal(30);
       expect(await reg.batchRetired(R)).to.equal(30);
@@ -245,19 +251,22 @@ describe("BlueCarbonRegistry", function () {
       await issued(100);
       expect(await reg.isBatchFrozen(R)).to.equal(false);
       await expect(reg.setBatchFrozen(R, true, H("dispute-case-1")))
-        .to.emit(reg, "BatchFrozen").withArgs(R, true, H("dispute-case-1"));
+        .to.emit(reg, "BatchFrozen")
+        .withArgs(R, true, H("dispute-case-1"));
       expect(await reg.isBatchFrozen(R)).to.equal(true);
 
       await expect(reg.setBatchFrozen(R, false, H("dispute-case-1-resolved")))
-        .to.emit(reg, "BatchFrozen").withArgs(R, false, H("dispute-case-1-resolved"));
+        .to.emit(reg, "BatchFrozen")
+        .withArgs(R, false, H("dispute-case-1-resolved"));
       expect(await reg.isBatchFrozen(R)).to.equal(false);
     });
 
     it("direct blockchain transfer is reverted while the batch is frozen under dispute", async () => {
       await issued(100);
       await reg.setBatchFrozen(R, true, H("dispute-1"));
-      await expect(reg.connect(holder).transfer(R, buyer.address, 10, REF("bypass-attempt")))
-        .to.be.revertedWith("Batch is frozen under dispute");
+      await expect(reg.connect(holder).transfer(R, buyer.address, 10, REF("bypass-attempt"))).to.be.revertedWith(
+        "Batch is frozen under dispute"
+      );
       expect(await reg.batchBalanceOf(R, holder.address)).to.equal(100);
       expect(await reg.batchBalanceOf(R, buyer.address)).to.equal(0);
     });
@@ -265,10 +274,12 @@ describe("BlueCarbonRegistry", function () {
     it("direct blockchain retirement is reverted while the batch is frozen under dispute", async () => {
       await issued(100);
       await reg.setBatchFrozen(R, true, H("dispute-2"));
-      await expect(reg.connect(holder).retire(R, 10, "offset attempt", REF("retire-bypass-attempt")))
-        .to.be.revertedWith("Batch is frozen under dispute");
-      await expect(reg.connect(holder).retireHashed(R, 10, H("reason"), REF("retire-hashed-bypass")))
-        .to.be.revertedWith("Batch is frozen under dispute");
+      await expect(reg.connect(holder).retire(R, 10, "offset attempt", REF("retire-bypass-attempt"))).to.be.revertedWith(
+        "Batch is frozen under dispute"
+      );
+      await expect(reg.connect(holder).retireHashed(R, 10, H("reason"), REF("retire-hashed-bypass"))).to.be.revertedWith(
+        "Batch is frozen under dispute"
+      );
       expect(await reg.batchRetired(R)).to.equal(0);
       expect(await reg.outstanding()).to.equal(100);
     });
@@ -277,8 +288,7 @@ describe("BlueCarbonRegistry", function () {
       await issued(100);
       await reg.setBatchFrozen(R, true, H("dispute-3"));
       await reg.setBatchFrozen(R, false, H("dispute-3-dismissed"));
-      await expect(reg.connect(holder).transfer(R, buyer.address, 25, REF("transfer-resumed")))
-        .to.emit(reg, "CreditsTransferred");
+      await expect(reg.connect(holder).transfer(R, buyer.address, 25, REF("transfer-resumed"))).to.emit(reg, "CreditsTransferred");
       expect(await reg.batchBalanceOf(R, buyer.address)).to.equal(25);
     });
 
@@ -288,8 +298,7 @@ describe("BlueCarbonRegistry", function () {
       await reg.issueCredits(R, 50, H("est"), holder.address);
       await reg.proposeAdmin(verifier.address);
       await reg.connect(verifier).acceptAdmin();
-      await expect(reg.connect(verifier).setBatchFrozen(R, true, H("disp")))
-        .to.be.revertedWith("Verifier cannot freeze own verification");
+      await expect(reg.connect(verifier).setBatchFrozen(R, true, H("disp"))).to.be.revertedWith("Verifier cannot freeze own verification");
     });
 
     it("cancelCredits burns holder units, increments totalCancelled and preserves the supply invariant", async () => {
@@ -305,35 +314,35 @@ describe("BlueCarbonRegistry", function () {
 
     it("adversarial: rejects unauthorized cancellation attempt from non-admin", async () => {
       await issued(100);
-      await expect(reg.connect(outsider).cancelCredits(R, holder.address, 10, H("case"), REF("unauth-cancel")))
-        .to.be.revertedWith("Only NCCR admin");
-      await expect(reg.connect(holder).cancelCredits(R, holder.address, 10, H("case"), REF("holder-cancel")))
-        .to.be.revertedWith("Only NCCR admin");
+      await expect(reg.connect(outsider).cancelCredits(R, holder.address, 10, H("case"), REF("unauth-cancel"))).to.be.revertedWith(
+        "Only NCCR admin"
+      );
+      await expect(reg.connect(holder).cancelCredits(R, holder.address, 10, H("case"), REF("holder-cancel"))).to.be.revertedWith(
+        "Only NCCR admin"
+      );
     });
 
     it("adversarial: rejects cancellation with zero amount or invalid parameters", async () => {
       await issued(100);
-      await expect(reg.cancelCredits(R, holder.address, 0, H("case"), REF("zero-cancel")))
-        .to.be.revertedWith("Amount must be > 0");
-      await expect(reg.cancelCredits(R, holder.address, 10, ethers.ZeroHash, REF("no-case")))
-        .to.be.revertedWith("Case hash required");
-      await expect(reg.cancelCredits(R, holder.address, 10, H("case"), ethers.ZeroHash))
-        .to.be.revertedWith("Reference required");
-      await expect(reg.cancelCredits(id("record:unissued"), holder.address, 10, H("case"), REF("bad-rec")))
-        .to.be.revertedWith("Record has no issued credits");
+      await expect(reg.cancelCredits(R, holder.address, 0, H("case"), REF("zero-cancel"))).to.be.revertedWith("Amount must be > 0");
+      await expect(reg.cancelCredits(R, holder.address, 10, ethers.ZeroHash, REF("no-case"))).to.be.revertedWith("Case hash required");
+      await expect(reg.cancelCredits(R, holder.address, 10, H("case"), ethers.ZeroHash)).to.be.revertedWith("Reference required");
+      await expect(reg.cancelCredits(id("record:unissued"), holder.address, 10, H("case"), REF("bad-rec"))).to.be.revertedWith(
+        "Record has no issued credits"
+      );
     });
 
     it("adversarial: rejects cancellation exceeding available holder balance", async () => {
       await issued(100);
-      await expect(reg.cancelCredits(R, holder.address, 101, H("case"), REF("excess-cancel")))
-        .to.be.revertedWith("Insufficient batch balance");
+      await expect(reg.cancelCredits(R, holder.address, 101, H("case"), REF("excess-cancel"))).to.be.revertedWith(
+        "Insufficient batch balance"
+      );
     });
 
     it("adversarial: rejects cancellation replay with previously consumed reference", async () => {
       await issued(100);
       await reg.cancelCredits(R, holder.address, 10, H("case"), REF("dup-ref"));
-      await expect(reg.cancelCredits(R, holder.address, 10, H("case"), REF("dup-ref")))
-        .to.be.revertedWith("Reference already used");
+      await expect(reg.cancelCredits(R, holder.address, 10, H("case"), REF("dup-ref"))).to.be.revertedWith("Reference already used");
     });
 
     it("adversarial: verifier cannot cancel credits for own verified record even after becoming admin", async () => {
@@ -342,8 +351,9 @@ describe("BlueCarbonRegistry", function () {
       await reg.issueCredits(R, 50, H("est"), holder.address);
       await reg.proposeAdmin(verifier.address);
       await reg.connect(verifier).acceptAdmin();
-      await expect(reg.connect(verifier).cancelCredits(R, holder.address, 10, H("c"), REF("ver-cancel")))
-        .to.be.revertedWith("Verifier cannot cancel own verification");
+      await expect(reg.connect(verifier).cancelCredits(R, holder.address, 10, H("c"), REF("ver-cancel"))).to.be.revertedWith(
+        "Verifier cannot cancel own verification"
+      );
     });
 
     it("lifecycle: partial cancellation followed by valid transfer of remaining units", async () => {

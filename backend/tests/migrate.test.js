@@ -9,14 +9,28 @@ const { migrate } = require("../../database/migrate");
 const DIR = path.join(__dirname, "..", "..", "database", "migrations");
 const BAD = path.join(DIR, "999_test_half_finished.sql");
 const schema = "migrate_test";
-const pool = new Pool({ host: process.env.DB_HOST || "localhost", port: Number(process.env.DB_PORT || 5432), database: process.env.DB_NAME, user: process.env.DB_USER || "postgres", password: process.env.DB_PASSWORD, options: `-c search_path=${schema},public` });
+const pool = new Pool({
+  host: process.env.DB_HOST || "localhost",
+  port: Number(process.env.DB_PORT || 5432),
+  database: process.env.DB_NAME,
+  user: process.env.DB_USER || "postgres",
+  password: process.env.DB_PASSWORD,
+  options: `-c search_path=${schema},public`,
+});
 const reset = () => pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE SCHEMA ${schema}`);
 
-test.after(async () => { fs.rmSync(BAD, { force: true }); await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); await pool.end(); });
+test.after(async () => {
+  fs.rmSync(BAD, { force: true });
+  await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  await pool.end();
+});
 
 test("two servers migrating at the same time apply every file exactly once", async () => {
   // the race for the bookkeeping table is short, so give it several chances
-  for (let i = 0; i < 10; i++) { await reset(); await Promise.all([1, 2, 3].map(() => migrate({ pool }))); }
+  for (let i = 0; i < 10; i++) {
+    await reset();
+    await Promise.all([1, 2, 3].map(() => migrate({ pool })));
+  }
   await reset();
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".sql"));
   const runs = await Promise.all([migrate({ pool }), migrate({ pool })]);
