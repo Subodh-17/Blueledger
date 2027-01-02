@@ -11,15 +11,17 @@ const BASE = process.env.E2E_BASE,
   PASSWORD = process.env.REFERENCE_PASSWORD;
 const SHOTS = process.env.E2E_SHOTS || path.join(TMP, "screenshots");
 fs.mkdirSync(SHOTS, { recursive: true });
-let axeSource = null;
+let axeSource = null,
+  axeMissing;
 for (const dir of [process.env.E2E_AXE_DIR, process.cwd(), ...String(process.env.NODE_PATH || "").split(path.delimiter)].filter(Boolean)) {
   try {
     axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js", { paths: [dir] }), "utf8");
     break;
-  } catch {
-    /* next */
+  } catch (e) {
+    axeMissing = e;
   }
 }
+if (!axeSource) console.warn(`The accessibility scan is left out: ${axeMissing?.message}`);
 
 const results = [];
 const problems = [];
@@ -59,9 +61,38 @@ const api = async (token, p, body, method = body ? "POST" : "GET") => {
 };
 const tokenFor = async (who) => (await api(null, "/auth/login", { email: USERS[who], password: PASSWORD })).body.token;
 
+// Coverage of the website's own scripts: a character counts when any page of this run executed it.
+const scripts = new Map();
+async function collect(page) {
+  for (const { url, source, functions } of await page.coverage.stopJSCoverage()) {
+    const file = new URL(url).pathname;
+    if (!source || !file.startsWith("/js/")) continue;
+    const ran = new Uint8Array(source.length).fill(1);
+    // Ranges are nested, outer before inner, so the innermost one decides.
+    for (const r of functions.flatMap((f) => f.ranges)) ran.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset);
+    const seen = scripts.get(file) || new Uint8Array(source.length);
+    scripts.set(
+      file,
+      seen.map((v, i) => v | ran[i])
+    );
+  }
+}
+function coverageReport() {
+  let all = 0,
+    hit = 0;
+  for (const [file, seen] of [...scripts].sort()) {
+    const n = seen.reduce((a, b) => a + b, 0);
+    all += seen.length;
+    hit += n;
+    console.log(`${((n / seen.length) * 100).toFixed(1).padStart(6)}%  ${file}`);
+  }
+  console.log(`Website code run by these browser checks: ${((hit / all) * 100).toFixed(1)}% of ${all} characters in ${scripts.size} files`);
+}
+
 async function newPage(browser, who, viewport = { width: 1280, height: 800 }, mobile = false) {
   const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, acceptDownloads: true, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
   page.on("pageerror", (e) => problems.push(`${who} pageerror: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
@@ -152,6 +183,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
     await step("sign-in", async () => {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const page = await ctx.newPage();
+      await page.coverage.startJSCoverage({ resetOnNavigation: false });
       await page.goto(`${BASE}/`);
       await page.waitForSelector("#email");
       await page.keyboard.press("Tab");
@@ -170,6 +202,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
           (await page.evaluate(() => Object.keys(sessionStorage).length)) === 0 &&
           (await page.locator("#sidebar").count()) === 0
       );
+      await collect(page);
       await ctx.close();
     });
 
@@ -426,6 +459,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
         h.balance === 1 && h.onChainBalance === 1 && asked === 2,
         JSON.stringify({ h, asked })
       );
+      await collect(hp);
       await ctx.close();
     });
 
@@ -464,6 +498,7 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
           if (["#/reports", "#/evidence"].includes(hash))
             await M.page.screenshot({ path: path.join(SHOTS, `mobile-${who}-${hash.replace(/[^a-z]/gi, "")}.png`), fullPage: true });
         });
+      await collect(M.page);
       await M.ctx.close();
     }
     if (axeSource) {
@@ -489,6 +524,8 @@ const text = (page, sel = "#main") => page.locator(sel).first().innerText();
       problems.length === 0,
       problems.slice(0, 5).join(" | ")
     );
+    for (const { page } of [F, V, A]) await collect(page);
+    coverageReport();
   } finally {
     await browser.close();
   }
