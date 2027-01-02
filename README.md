@@ -6,6 +6,8 @@ on-chain record anchoring and traceable credit issuance, transfer and retirement
 
 Repository: [https://github.com/Subodh-17/Blueledger](https://github.com/Subodh-17/Blueledger) · **Status:** `Development / Prototype` · **Documentation Site (GitHub Pages):** [https://subodh-17.github.io/Blueledger/](https://subodh-17.github.io/Blueledger/) *(Verified `HTTP 200` on `2026-12-07`; prior Render `blueledger-backend-k4rg.onrender.com` and Vercel `blueledger-sigma.vercel.app` demo deployments return `404` and are inactive.)* · **Hosted copy:** [blueledger-nine.vercel.app](https://blueledger-nine.vercel.app) shows the pages and uses the backend [blueledger-backend-ihtb.onrender.com](https://blueledger-backend-ihtb.onrender.com/health), which has a database but no blockchain network. The free backend sleeps when idle, so the first request can fail or take about a minute (checked `2026-12-26`).
 
+![BlueLedger web app landing page](docs/images/home.png)
+
 > **Status and provenance.** This is a software system, not an accredited registry. Registry credits are not accredited under any external
 > carbon standard and have no legal recognition. The default method uses published IPCC Tier 1 averages that nobody has
 > independently reviewed here; the reference dataset uses **unvalidated placeholders** (see [docs/METHODOLOGY.md](docs/METHODOLOGY.md)). The included reference dataset is **illustrative**: it was not collected in the field,
