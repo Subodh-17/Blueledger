@@ -9,6 +9,7 @@ const crypto = require("crypto");
 const page = require("../utils/page");
 const carbon = require("./carbon");
 const methodology = require("./methodology");
+const log = require("../utils/log");
 const notify = require("./notify");
 const { HttpError, validator } = require("../utils/http");
 const { canonical } = require("../utils/hash");
@@ -543,8 +544,8 @@ async function detail(creditId, { live = true } = {}) {
     try {
       for (const b of balances)
         b.onChainBalance = await chain.batchBalance(C.recordChainId({ uuid: credit.record_uuid }), b.wallet_address);
-    } catch {
-      /* chain unreachable: leave onChainBalance undefined */
+    } catch (e) {
+      log.failed("on-chain balances not read: shown without them", { creditId: credit.id })(e);
     }
   }
   // Whether the registry can sign for each holder, or the holder has to use their own wallet.

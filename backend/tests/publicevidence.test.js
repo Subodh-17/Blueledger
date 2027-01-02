@@ -22,18 +22,16 @@ const NOTE = "Met Asha Example at the northern sluice gate; plots inspected.",
 
 test.before(async () => {
   env = await setup();
-  const made = await env
-    .as("admin")
-    .post(
-      "/api/projects",
-      projectBody(env.orgs.a, {
-        dataOrigin: "USER_ENTERED",
-        climateRegion: "TROPICAL_WET",
-        revegetationMethod: "PLANTED",
-        latitude: 16.912345,
-        longitude: 82.234567,
-      })
-    );
+  const made = await env.as("admin").post(
+    "/api/projects",
+    projectBody(env.orgs.a, {
+      dataOrigin: "USER_ENTERED",
+      climateRegion: "TROPICAL_WET",
+      revegetationMethod: "PLANTED",
+      latitude: 16.912345,
+      longitude: 82.234567,
+    })
+  );
   assert.equal(made.status, 201, JSON.stringify(made.body));
   P = made.body.project;
   R = (await f().post("/api/records", recordBody(P.id, { latitude: 16.913579, longitude: 82.235791, observations: NOTE }))).body.record;

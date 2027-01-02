@@ -15,8 +15,8 @@ if (!process.env.DB_PASSWORD) {
   if (fs.existsSync(envPath)) {
     try {
       require(path.join(ROOT, "backend", "node_modules", "dotenv")).config({ path: envPath });
-    } catch {
-      /* proceed with process.env */
+    } catch (e) {
+      console.warn(`backend/.env was not read: ${e.message}`);
     }
   }
 }
@@ -38,6 +38,7 @@ const env = {
 };
 
 async function waitRpc() {
+  let last;
   for (let i = 0; i < 60; i++) {
     try {
       const r = await fetch(RPC, {
@@ -46,12 +47,13 @@ async function waitRpc() {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
       });
       if (r.ok) return;
-    } catch {
-      /* not up yet */
+      last = `HTTP ${r.status}`;
+    } catch (e) {
+      last = e.message;
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error("Hardhat node did not start");
+  throw new Error(`Hardhat node did not start: ${last}`);
 }
 
 (async () => {

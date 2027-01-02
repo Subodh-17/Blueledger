@@ -79,11 +79,12 @@ export async function page(ctx, seg, query) {
     }
     ctx.go(withQuery("reports", d));
   });
-  let projects = [];
+  let projects = [],
+    noProjects = "";
   try {
     projects = (await ctx.api.get("/projects", { pageSize: 100, sort: "code" })).projects || [];
   } catch {
-    /* the filter simply offers no project list */
+    noProjects = html`<p class="muted small">The project list could not be loaded.</p>`;
   }
   ctx.on("retry", () => ctx.refresh());
   const csvPath = `/reports/registry${withQuery("", { ...q, format: "csv" }).slice(2)}`;
@@ -105,7 +106,7 @@ export async function page(ctx, seg, query) {
       projects.map((p) => [p.code, `${p.code} — ${p.name}`]),
       q.project,
       "All projects"
-    )}</select></div>
+    )}</select>${noProjects}</div>
     <div><label for="ecosystem">Ecosystem</label><select id="ecosystem" name="ecosystem">${opts(
       ECOS.map((e) => [e, name("eco", e)]),
       q.ecosystem,

@@ -523,12 +523,10 @@ test("species: snapshot at submission is hashed and reported; a mismatch with th
   assert.equal((await env.as("verifier").post(`/api/records/${rec.id}/start-review`)).status, 200);
   assert.equal(
     (
-      await env
-        .as("verifier")
-        .post(`/api/records/${rec.id}/decision`, {
-          decision: "NEEDS_REVISION",
-          comments: "Species counts do not add up to the seedlings measurement.",
-        })
+      await env.as("verifier").post(`/api/records/${rec.id}/decision`, {
+        decision: "NEEDS_REVISION",
+        comments: "Species counts do not add up to the seedlings measurement.",
+      })
     ).status,
     200
   );

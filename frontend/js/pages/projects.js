@@ -115,7 +115,7 @@ function newProject(ctx) {
       try {
         geometry = onlyPolygon(JSON.parse(await file.text()));
       } catch {
-        /* reported below */
+        geometry = null; // not JSON, or not one polygon: the same message for both
       }
       if (!geometry) {
         f.querySelector("#geometry-err").textContent = "Choose a GeoJSON file that contains exactly one polygon.";

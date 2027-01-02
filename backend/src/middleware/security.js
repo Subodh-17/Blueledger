@@ -2,6 +2,7 @@
 // The rate limiter is per process (not shared between instances); put a reverse proxy / gateway in front for production.
 const crypto = require("crypto");
 const cfg = require("../config");
+const log = require("../utils/log");
 const { HttpError } = require("../utils/http");
 
 const requestId = (req, res, next) => {
@@ -53,8 +54,8 @@ function headers(_req, res, next) {
   let tileOrigin = "";
   try {
     if (cfg.map.tileUrl) tileOrigin = " " + new URL(cfg.map.tileUrl.replace(/\{[a-z]\}/g, "x")).origin;
-  } catch {
-    /* invalid tile url: no external images */
+  } catch (e) {
+    log.failed("MAP_TILE_URL is not a valid address: the map has no background")(e);
   }
   res.set({
     "X-Content-Type-Options": "nosniff",

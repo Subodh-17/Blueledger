@@ -104,13 +104,14 @@ function save(v) {
 
 /** Recomputes the hash of the file's record here and compares it with the network, never with a hash written in the file. */
 function checkFile(text, v) {
+  const notRecord = notice("warn", "This is not a record file downloaded from this page.");
   let rec;
   try {
     rec = JSON.parse(text).record;
   } catch {
-    /* reported below */
+    return notRecord;
   }
-  if (!rec?.recordUuid) return notice("warn", "This is not a record file downloaded from this page.");
+  if (!rec?.recordUuid) return notRecord;
   if (rec.recordUuid !== v.content.record.recordUuid) return notice("warn", html`This file belongs to a different record, not ${v.code}.`);
   const got = hashJSON(rec),
     want = v.onChain?.contentHash ?? v.hashes.stored,

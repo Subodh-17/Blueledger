@@ -9,17 +9,15 @@ let env, P;
 const IPCC = "IPCC-WS2013-T1-v1";
 test.before(async () => {
   env = await setup();
-  const r = await env
-    .as("admin")
-    .post(
-      "/api/projects",
-      projectBody(env.orgs.a, {
-        dataOrigin: "USER_ENTERED",
-        climateRegion: "TROPICAL_WET",
-        revegetationMethod: "PLANTED",
-        name: "Field-Collected Mangrove Plot",
-      })
-    );
+  const r = await env.as("admin").post(
+    "/api/projects",
+    projectBody(env.orgs.a, {
+      dataOrigin: "USER_ENTERED",
+      climateRegion: "TROPICAL_WET",
+      revegetationMethod: "PLANTED",
+      name: "Field-Collected Mangrove Plot",
+    })
+  );
   assert.equal(r.status, 201, JSON.stringify(r.body));
   P = r.body.project;
 });

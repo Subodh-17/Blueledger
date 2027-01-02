@@ -12,7 +12,9 @@ if (!process.env.DB_PASSWORD) {
   if (fs.existsSync(envPath)) {
     try {
       require(path.join(ROOT, "backend", "node_modules", "dotenv")).config({ path: envPath });
-    } catch {}
+    } catch (e) {
+      console.warn(`backend/.env was not read: ${e.message}`);
+    }
   }
 }
 
@@ -38,6 +40,7 @@ const run = (cmd, args, cwd, label) => {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   const rpc = process.env.ETH_RPC_URL || "http://127.0.0.1:8545";
+  let last;
   for (let i = 0; ; i++) {
     try {
       const r = await fetch(rpc, {
@@ -46,11 +49,12 @@ const run = (cmd, args, cwd, label) => {
         body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}',
       });
       if (r.ok) break;
-    } catch {
-      /* wait */
+      last = `HTTP ${r.status}`;
+    } catch (e) {
+      last = e.message;
     }
     if (i > 60) {
-      console.error("blockchain node did not start");
+      console.error(`blockchain node did not start: ${last}`);
       node.kill();
       process.exit(1);
     }

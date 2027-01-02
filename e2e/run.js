@@ -17,7 +17,9 @@ if (!process.env.DB_PASSWORD) {
   if (fs.existsSync(envPath)) {
     try {
       require(path.join(ROOT, "backend", "node_modules", "dotenv")).config({ path: envPath });
-    } catch {}
+    } catch (e) {
+      console.warn(`backend/.env was not read: ${e.message}`);
+    }
   }
 }
 
@@ -63,15 +65,16 @@ const rpc = async (method) =>
     })
   ).ok;
 const waitFor = async (fn, what) => {
+  let last = "no answer";
   for (let i = 0; i < 80; i++) {
     try {
       if (await fn()) return;
-    } catch {
-      /* not up yet */
+    } catch (e) {
+      last = e.message;
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`${what} did not start`);
+  throw new Error(`${what} did not start: ${last}`);
 };
 
 (async () => {

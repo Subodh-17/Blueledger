@@ -3,6 +3,7 @@ const { Pool, types } = require("pg");
 // Return SQL DATE columns as plain "YYYY-MM-DD" strings (avoids timezone shifts and Date-object comparisons).
 types.setTypeParser(1082, (v) => v);
 const cfg = require("../config").db;
+const log = require("../utils/log");
 
 const poolConfig = cfg.connectionString
   ? {
@@ -42,8 +43,8 @@ async function tx(fn) {
   } catch (e) {
     try {
       await client.query("ROLLBACK");
-    } catch {
-      /* ignore */
+    } catch (rollback) {
+      log.failed("transaction rollback failed")(rollback); // the first error is the one that matters to the caller
     }
     throw e;
   } finally {

@@ -59,13 +59,11 @@ const transfer = (who, creditId, amount = 1, extra = {}) =>
 const retire = (who, creditId, amount = 1, extra = {}) =>
   env.as(who).post(`/api/credits/${creditId}/retire`, { amount, reason: "Voluntary retirement for the test", ...extra });
 const raise = (who, creditId, over = {}) =>
-  env
-    .as(who)
-    .post(`/api/credits/${creditId}/disputes`, {
-      category: "EVIDENCE",
-      reason: "The evidence photographs appear to show a different site.",
-      ...over,
-    });
+  env.as(who).post(`/api/credits/${creditId}/disputes`, {
+    category: "EVIDENCE",
+    reason: "The evidence photographs appear to show a different site.",
+    ...over,
+  });
 
 test.before(async () => {
   env = await setup();

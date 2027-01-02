@@ -16,7 +16,9 @@ function sanitizeApiBase(rawBase) {
     if (u.protocol === "https:" || (u.protocol === "http:" && isLocal) || (loc?.origin && u.origin === loc.origin)) {
       return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
     }
-  } catch {}
+  } catch (e) {
+    console.warn(`The server address ${JSON.stringify(val)} is not valid and is ignored: ${e.message}`);
+  }
   return "";
 }
 export const getApiBase = () =>
@@ -110,13 +112,17 @@ export const api = {
       x.onerror = () =>
         reject(Object.assign(new Error("The upload could not be completed. Check your connection and try again."), { network: true }));
       x.onload = () => {
-        let data = null;
+        const ok = x.status >= 200 && x.status < 300;
         try {
-          data = JSON.parse(x.responseText);
+          const data = JSON.parse(x.responseText);
+          ok ? resolve(data) : reject(fail({ status: x.status }, data));
         } catch {
-          /* not json */
+          reject(
+            ok
+              ? new Error("The server's answer to the upload could not be read. Check the evidence list before trying again.")
+              : fail({ status: x.status }, null)
+          );
         }
-        x.status >= 200 && x.status < 300 ? resolve(data) : reject(fail({ status: x.status }, data));
       };
       x.send(form);
     });

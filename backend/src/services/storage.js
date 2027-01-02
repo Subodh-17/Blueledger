@@ -6,6 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const cfg = require("../config");
+const log = require("../utils/log");
 const { sha256Hex } = require("../utils/hash");
 const crypto = require("./crypto");
 
@@ -73,7 +74,9 @@ function store(buffer, info) {
     } catch (e) {
       try {
         fs.unlinkSync(tmp);
-      } catch {}
+      } catch (left) {
+        if (left.code !== "ENOENT") log.failed("temporary evidence file not removed")(left);
+      }
       throw e;
     }
   }

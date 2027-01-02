@@ -21,16 +21,14 @@ const row = (r, key, origin) => r.body.rows.find((x) => x.key === key && (!origi
 async function newRecord(who, projectId, over) {
   const r = await env.as(who).post("/api/records", recordBody(projectId, over));
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  const up = await env
-    .as(who)
-    .upload({
-      projectId,
-      recordId: r.body.record.id,
-      kind: "FIELD_PHOTO",
-      captureDate: over.activityDate,
-      latitude: 16.9004,
-      longitude: 82.2004,
-    });
+  const up = await env.as(who).upload({
+    projectId,
+    recordId: r.body.record.id,
+    kind: "FIELD_PHOTO",
+    captureDate: over.activityDate,
+    latitude: 16.9004,
+    longitude: 82.2004,
+  });
   assert.equal(up.status, 201, JSON.stringify(up.body));
   return { record: r.body.record, evidence: up.body.evidence };
 }

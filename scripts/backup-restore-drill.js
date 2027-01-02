@@ -21,7 +21,9 @@ if (!env.DB_PASSWORD) {
     try {
       require(path.join(ROOT, "backend", "node_modules", "dotenv")).config({ path: envPath });
       Object.assign(env, process.env);
-    } catch {}
+    } catch (e) {
+      console.warn(`backend/.env was not read: ${e.message}`);
+    }
   }
 }
 const DB = env.DB_NAME || "blue_carbon_mrv",
