@@ -6,8 +6,13 @@ const db = require("../src/db");
 const audit = require("../src/services/audit");
 
 let env;
-test.before(async () => { env = await setup(); await env.as("admin").post("/api/projects", projectBody(env.orgs.a)); });
-test.after(async () => { await env.close(); });
+test.before(async () => {
+  env = await setup();
+  await env.as("admin").post("/api/projects", projectBody(env.orgs.a));
+});
+test.after(async () => {
+  await env.close();
+});
 
 test("audit entries record actor, role, action, entity and timestamp", async () => {
   const e = (await db.query("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1")).rows[0];

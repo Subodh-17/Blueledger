@@ -39,7 +39,7 @@ Backend test files run in two batches after these changes: 56 + 65 = 121 tests p
 **Still open:** everything under "NOT done yet" above except the screens listed here; also the evidence scan / IPFS / provenance views and an issuance-blockers view on the assessment screen.
 
 ## Update: verification run (disposable PostgreSQL 16, local Hardhat)
-The suites listed above as not runnable were run. The frontend pass had a real defect (the assessment page), now fixed. Results, commands and what is still unverified are in `docs/SIH25038_TEST_REPORT.md`; requirement status is in `docs/SIH25038_REQUIREMENTS_TRACEABILITY.md`. Still not run: real-browser tests, Kubo and ClamAV tests, SMTP, Android, public-network deployment.
+The suites listed above as not runnable were run. The frontend pass had a real defect (the assessment page), now fixed. Results, commands and what is still unverified are in `docs/TEST_REPORT.md`; requirement status is in `docs/REQUIREMENTS_TRACEABILITY.md`. Still not run: real-browser tests, Kubo and ClamAV tests, SMTP, Android, public-network deployment.
 
 ## Update: increment 2
-Reporting UI, GeoJSON and species ingestion, disputes, a cancellation proposal, an end-to-end journey and a real-browser suite were added; see `docs/SIH25038_INCREMENT_2_REPORT.md`. Still open: scientific validation, on-chain cancellation (proposal only), Android app, Kubo / ClamAV / SMTP / public-network runs, CI.
+Reporting UI, GeoJSON and species ingestion, disputes, a cancellation proposal, an end-to-end journey and a real-browser suite were added; see `docs/INCREMENT_2_REPORT.md`. Still open: scientific validation, on-chain cancellation (proposal only), Android app, Kubo / ClamAV / SMTP / public-network runs, CI.

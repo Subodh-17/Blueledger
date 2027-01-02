@@ -6,10 +6,17 @@ const { id: keccak } = require("ethers");
 function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
-  return "{" + Object.keys(value).filter((k) => value[k] !== undefined).sort()
-    .map((k) => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
+  return (
+    "{" +
+    Object.keys(value)
+      .filter((k) => value[k] !== undefined)
+      .sort()
+      .map((k) => JSON.stringify(k) + ":" + canonical(value[k]))
+      .join(",") +
+    "}"
+  );
 }
-const hashJSON = (v) => keccak(canonical(v));          // 0x-prefixed keccak-256 of canonical JSON
+const hashJSON = (v) => keccak(canonical(v)); // 0x-prefixed keccak-256 of canonical JSON
 const bytes32Id = (kind, uuid) => keccak(`${kind}:${uuid}`); // on-chain identifier for an off-chain entity
 const sha256Hex = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 

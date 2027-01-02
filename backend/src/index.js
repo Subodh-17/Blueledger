@@ -34,12 +34,28 @@ const log = require("./utils/log");
   const st = await chain.init();
   const server = app.listen(cfg.port, "0.0.0.0", () => {
     console.log(`\nBlue Carbon Registry listening on http://0.0.0.0:${cfg.port}`);
-    console.log(`  Blockchain network: ${st.ready ? `connected (chain ${st.chainId}, contract ${st.contractAddress})` : `NOT CONNECTED (${st.error}). Chain-dependent actions are stored and retried automatically once it returns.`}`);
+    console.log(
+      `  Blockchain network: ${
+        st.ready
+          ? `connected (chain ${st.chainId}, contract ${st.contractAddress})`
+          : `NOT CONNECTED (${st.error}). Chain-dependent actions are stored and retried automatically once it returns.`
+      }`
+    );
     if (!cfg.isProd) console.log("  Development configuration: records marked illustrative are not field-collected data.\n");
   });
 
-  ops.startReconciler((s) => { metrics.noteReconcile(s); alerts.check().catch(() => {}); });
-  if (cfg.reconcileIntervalMs > 0) setInterval(() => ipfs.processPending().catch(() => {}), cfg.reconcileIntervalMs).unref();
-  if (st.ready) ops.reconcile({ minAgeMs: 0 }).then((s) => { if (s.examined) console.log("  Reconciled interrupted operations:", JSON.stringify(s)); }).catch(() => {});
+  ops.startReconciler((s) => {
+    metrics.noteReconcile(s);
+    alerts.check().catch(log.failed("alert check failed"));
+  });
+  if (cfg.reconcileIntervalMs > 0)
+    setInterval(() => ipfs.processPending().catch(log.failed("evidence pinning run failed")), cfg.reconcileIntervalMs).unref();
+  if (st.ready)
+    ops
+      .reconcile({ minAgeMs: 0 })
+      .then((s) => {
+        if (s.examined) console.log("  Reconciled interrupted operations:", JSON.stringify(s));
+      })
+      .catch(log.failed("first reconciliation failed"));
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));
 })();

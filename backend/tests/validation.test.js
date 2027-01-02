@@ -5,20 +5,77 @@ const { setup, projectBody, recordBody, PASSWORD } = require("./helpers");
 const db = require("../src/db");
 
 let env, P;
-test.before(async () => { env = await setup(); P = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a))).body.project; });
-test.after(async () => { await env.close(); });
+test.before(async () => {
+  env = await setup();
+  P = (await env.as("admin").post("/api/projects", projectBody(env.orgs.a))).body.project;
+});
+test.after(async () => {
+  await env.close();
+});
+
+test("requests the server cannot read are refused as such, not reported as a server fault", async () => {
+  const a = env.as("admin");
+  for (const p of [
+    "/api/projects/2147483648",
+    "/api/projects/%ff",
+    "/api/projects?q=a%00b",
+    "/api/projects?page=99999999999999999999",
+    "/api/audit?action=%00",
+    "/api/audit?from=2026-02-30",
+    "/api/notifications?page=99999999999999999999",
+  ]) {
+    const r = await a.get(p);
+    assert.ok(r.status >= 400 && r.status < 500, `${p} answered ${r.status}`);
+    assert.ok(r.body.requestId, p);
+  }
+  for (const p of ["%00", "%ff", "a%00b"]) assert.equal((await env.anon.get(`/api/public/verify/${p}`)).status, 400, p);
+  assert.equal((await a.get("/api/notifications?page=1e400")).body.pagination.page, 1);
+  assert.equal((await a.get("/api/projects/2147483647")).status, 404, "an unknown project is still not found");
+});
 
 test("a project may not declare more area than its mapped boundary", async () => {
-  const a = env.as("admin"), d = 0.005;                                       // about 1.1 km x 1.06 km = 118 ha at 16.9 N
-  const box = (holes = []) => ({ type: "Polygon", coordinates: [[[82.2 - d, 16.9 - d], [82.2 + d, 16.9 - d], [82.2 + d, 16.9 + d], [82.2 - d, 16.9 + d], [82.2 - d, 16.9 - d]], ...holes] });
+  const a = env.as("admin"),
+    d = 0.005; // about 1.1 km x 1.06 km = 118 ha at 16.9 N
+  const box = (holes = []) => ({
+    type: "Polygon",
+    coordinates: [
+      [
+        [82.2 - d, 16.9 - d],
+        [82.2 + d, 16.9 - d],
+        [82.2 + d, 16.9 + d],
+        [82.2 - d, 16.9 + d],
+        [82.2 - d, 16.9 - d],
+      ],
+      ...holes,
+    ],
+  });
   const post = (areaHectares, geometry) => a.post("/api/projects", projectBody(env.orgs.a, { areaHectares, geometry }));
   const big = await post(100000, box());
-  assert.equal(big.status, 400); assert.match(JSON.stringify(big.body), /larger than the mapped boundary \(118\.\d ha\)/);
+  assert.equal(big.status, 400);
+  assert.match(JSON.stringify(big.body), /larger than the mapped boundary \(118\.\d ha\)/);
   assert.equal((await post(118, box())).status, 201);
   assert.equal((await post(20, box())).status, 201, "only part of the mapped land may be restored");
-  const h = 0.004, hole = [[82.2 - h, 16.9 - h], [82.2 + h, 16.9 - h], [82.2 + h, 16.9 + h], [82.2 - h, 16.9 + h], [82.2 - h, 16.9 - h]];
+  const h = 0.004,
+    hole = [
+      [82.2 - h, 16.9 - h],
+      [82.2 + h, 16.9 - h],
+      [82.2 + h, 16.9 + h],
+      [82.2 - h, 16.9 + h],
+      [82.2 - h, 16.9 - h],
+    ];
   assert.equal((await post(118, box([hole]))).status, 400, "a hole is not project area");
-  const bowtie = { type: "Polygon", coordinates: [[[82.1, 16.8], [82.2, 16.9], [82.2, 16.8], [82.1, 16.9], [82.1, 16.8]]] };
+  const bowtie = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [82.1, 16.8],
+        [82.2, 16.9],
+        [82.2, 16.8],
+        [82.1, 16.9],
+        [82.1, 16.8],
+      ],
+    ],
+  };
   assert.equal((await post(1, bowtie)).status, 400);
   assert.equal((await post(1, { type: "Polygon", coordinates: [["x", "y", "z", "w"]] })).status, 400);
 
@@ -36,14 +93,31 @@ test("a project may not declare more area than its mapped boundary", async () =>
   assert.match(JSON.stringify(tooMany.body), /max 1500/);
 
   // Hole larger than outer ring must fail as an invalid boundary, not with a negative mapped area.
-  const bigHole = [[82.2 - 0.01, 16.9 - 0.01], [82.2 + 0.01, 16.9 - 0.01], [82.2 + 0.01, 16.9 + 0.01], [82.2 - 0.01, 16.9 + 0.01], [82.2 - 0.01, 16.9 - 0.01]];
+  const bigHole = [
+    [82.2 - 0.01, 16.9 - 0.01],
+    [82.2 + 0.01, 16.9 - 0.01],
+    [82.2 + 0.01, 16.9 + 0.01],
+    [82.2 - 0.01, 16.9 + 0.01],
+    [82.2 - 0.01, 16.9 - 0.01],
+  ];
   const neg = await post(1, box([bigHole]));
   assert.equal(neg.status, 400);
   assert.match(JSON.stringify(neg.body), /no positive net area/);
 
   // Antimeridian-crossing polygon should compute its true small area (~1.2 ha), not wrap ~359.998 degrees.
   const { polygonHectares } = require("../src/services/geo");
-  const cross = { type: "Polygon", coordinates: [[[179.9995, 0], [-179.9995, 0], [-179.9995, 0.001], [179.9995, 0.001], [179.9995, 0]]] };
+  const cross = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [179.9995, 0],
+        [-179.9995, 0],
+        [-179.9995, 0.001],
+        [179.9995, 0.001],
+        [179.9995, 0],
+      ],
+    ],
+  };
   const crossHa = polygonHectares(cross);
   assert.ok(crossHa > 1 && crossHa < 2, `expected ~1.2 ha across antimeridian, got ${crossHa}`);
 });
@@ -60,14 +134,23 @@ test("authentication: bad credentials, missing/garbled token, deactivated users"
 });
 
 test("self-registration yields an organization-less FIELD_USER with no project access; no privilege escalation", async () => {
-  const r = await env.anon.post("/api/auth/register", { name: "New Person", email: "new@test.invalid", password: "long-enough-pass", role: "NCCR_ADMIN", adminKey: "x" });
+  const r = await env.anon.post("/api/auth/register", {
+    name: "New Person",
+    email: "new@test.invalid",
+    password: "long-enough-pass",
+    role: "NCCR_ADMIN",
+    adminKey: "x",
+  });
   assert.equal(r.status, 201);
   assert.equal(r.body.user.role, "FIELD_USER");
   const tok = r.body.token;
   const mine = await fetch(`${env.base}/api/projects`, { headers: { authorization: `Bearer ${tok}` } });
   assert.deepEqual((await mine.json()).projects, [], "no organization -> no projects");
   assert.equal((await env.anon.post("/api/auth/register", { name: "x", email: "bad", password: "short" })).status, 400);
-  assert.equal((await env.anon.post("/api/auth/register", { name: "New Person", email: "new@test.invalid", password: "long-enough-pass" })).status, 409);
+  assert.equal(
+    (await env.anon.post("/api/auth/register", { name: "New Person", email: "new@test.invalid", password: "long-enough-pass" })).status,
+    409
+  );
   const rows = (await db.query("SELECT role, organization_id FROM users WHERE email='new@test.invalid'")).rows[0];
   assert.deepEqual(rows, { role: "FIELD_USER", organization_id: null });
   assert.ok(tok);
@@ -118,7 +201,10 @@ test("evidence validation: type, kind, ownership, duplicates, attach window", as
   assert.equal((await f.upload({ projectId: P.id, kind: "FIELD_PHOTO" }, png)).status, 409, "same file twice");
   assert.equal((await env.as("verifier").upload({ projectId: P.id, kind: "FIELD_PHOTO" })).status, 403);
   assert.equal((await env.as("fieldA").upload({ projectId: P.id, recordId: 99999, kind: "FIELD_PHOTO" })).status, 404);
-  const ref = await f.upload({ projectId: P.id, recordId: rec.id, kind: "REMOTE_SENSING", externalRef: "demo-scene-0001 (synthetic reference)" }, null);
+  const ref = await f.upload(
+    { projectId: P.id, recordId: rec.id, kind: "REMOTE_SENSING", externalRef: "demo-scene-0001 (synthetic reference)" },
+    null
+  );
   assert.equal(ref.status, 201);
   assert.equal(ref.body.evidence.processing_status, "REFERENCE_ONLY");
   assert.equal(ref.body.evidence.sha256, null);
@@ -135,14 +221,43 @@ test("evidence files are only served to authenticated users with access", async 
 test("admin user management and role guards", async () => {
   const a = env.as("admin");
   assert.equal((await env.as("verifier").get("/api/users")).status, 403);
-  assert.equal((await a.post("/api/users", { name: "V3", email: "v3@test.invalid", password: "long-enough-pass", role: "VERIFIER", walletAddress: "0xnot" })).status, 400);
-  assert.equal((await a.post("/api/users", { name: "V3", email: "v3@test.invalid", password: "long-enough-pass", role: "SUPERUSER" })).status, 400);
-  assert.equal((await a.post("/api/users", { name: "V3", email: "v3@test.invalid", password: "long-enough-pass", role: "VERIFIER", organizationId: env.orgs.nccr })).status, 201);
+  assert.equal(
+    (
+      await a.post("/api/users", {
+        name: "V3",
+        email: "v3@test.invalid",
+        password: "long-enough-pass",
+        role: "VERIFIER",
+        walletAddress: "0xnot",
+      })
+    ).status,
+    400
+  );
+  assert.equal(
+    (await a.post("/api/users", { name: "V3", email: "v3@test.invalid", password: "long-enough-pass", role: "SUPERUSER" })).status,
+    400
+  );
+  assert.equal(
+    (
+      await a.post("/api/users", {
+        name: "V3",
+        email: "v3@test.invalid",
+        password: "long-enough-pass",
+        role: "VERIFIER",
+        organizationId: env.orgs.nccr,
+      })
+    ).status,
+    201
+  );
   assert.equal((await a.patch(`/api/users/${env.users.admin}`, { isActive: false })).status, 400, "cannot lock yourself out");
 });
 
 test("malformed JSON and unknown routes", async () => {
   assert.equal((await env.anon.get("/api/nothing")).status, 404);
-  const res = await fetch(`${env.base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
+  const res = await fetch(`${env.base}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{not json",
+  });
   assert.equal(res.status, 400);
 });

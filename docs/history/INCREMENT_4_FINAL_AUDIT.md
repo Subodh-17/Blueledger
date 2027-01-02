@@ -1,8 +1,8 @@
-# SIH25038 Increment 4 — Independent Final Release Audit Report
+# Increment 4 — Independent Final Release Audit Report
 ## Enterprise Security Review, Scientific Boundaries, Multi-Subsystem Acceptance Matrix & Release Verdict
 
 **Project:** Blockchain-Based Blue Carbon Registry and MRV System  
-**SIH Problem Statement:** SIH25038  
+**Project:** Blockchain-Based Blue Carbon Registry and MRV System  
 **Auditor:** Antigravity Autonomous Systems Engineering Team  
 **Evaluation Date:** 2026-10-26  
 **Milestone:** Increment 4 Complete  
@@ -22,7 +22,7 @@ The following table assesses every mandatory subsystem against strict engineerin
 | 4 | Backend tests | **PASS — independently reproduced** | `npm --prefix backend test`: **196 passing (100%)**, 0 failing, 0 skipped across all 23 test suites (duration: 338.3s). |
 | 5 | Database migration safety | **PASS — independently reproduced** | Migrations `001` through `011` applied in order with zero errors. Constraints and triggers verified. |
 | 6 | MRV mathematical correctness | **PASS — independently reproduced** | IPCC 2013 Wetlands Supplement Chapter 4 equations implemented and verified in `carbon.test.js` (**12/12 passing**). Reconciled 100 ha 1-year math ($2,252$ credits) and 4-year monitoring cycle ($9,010$ credits) at full-precision arithmetic ($2,650.24$ tCO2e lower bound, $2,252.70$ net buffered $\to 2,252$ credits; $10,600.95$ tCO2e 4-yr lower bound $\to 9,010$ credits). |
-| 7 | Scientific source provenance | **PASS — independently reproduced** | Documented in `docs/SIH25038_MRV_SCIENTIFIC_VALIDATION.md` with citations for IPCC Tables 4.2, 4.3, 4.4, 4.5, 4.11, 4.12. |
+| 7 | Scientific source provenance | **PASS — independently reproduced** | Documented in `docs/MRV_SCIENTIFIC_VALIDATION.md` with citations for IPCC Tables 4.2, 4.3, 4.4, 4.5, 4.11, 4.12. |
 | 8 | Independent scientific review status | **PENDING EXTERNAL APPROVAL** | Accurately recorded: No external scientific body (Verra, UNFCCC, NCCR panel) has issued empirical accreditation. Software gating blocks live issuance. |
 | 9 | Issuance-gating enforcement | **PASS — independently reproduced** | `issuability()` in `methodology.js` strictly blocks credit issuance if methodology review or determinations (`BASELINE`, `ADDITIONALITY`, `LEAKAGE`, `NON_PERMANENCE_RISK`) are missing or altered. |
 | 10 | Frontend static checks and build | **PASS — independently reproduced** | `node scripts/check-frontend.js`: 23 files parsed, 19 modules, zero syntax errors, zero contrast violations (duration: 1.8s). |
@@ -38,7 +38,7 @@ The following table assesses every mandatory subsystem against strict engineerin
 | 20 | Docker runtime and restart tests | **BLOCKED** | Docker Desktop client 29.8.2 installed, but daemon engine pipe inactive on local Windows host (`npipe:////./pipe/dockerDesktopLinuxEngine`). |
 | 21 | Backup/restore verification | **PASS — limited to specified test scope** | `scripts/backup-restore-drill.js` verifies database row counts, evidence hashes, and cryptographic audit hash chain. |
 | 22 | Secret scanning | **PASS — independently reproduced** | Automated regex scan verified 0 unencrypted private keys, passwords, or production secrets committed in source. |
-| 23 | Requirements traceability | **PASS — independently reproduced** | Formally documented in `docs/SIH25038_REQUIREMENTS_TRACEABILITY.md` mapping all SIH25038 requirements to source files and test evidence. |
+| 23 | Requirements traceability | **PASS — independently reproduced** | Formally documented in `docs/REQUIREMENTS_TRACEABILITY.md` mapping all requirements to source files and test evidence. |
 
 ---
 
@@ -83,4 +83,4 @@ VERIFIED FOR DEVELOPMENT DEMO
   2. **Physical Hardware & Live Remote Testing:** Live physical drone telemetry, automated orthomosaic stitching, and live Android device deployment require physical hardware field trials.
   3. **Mainnet Blockchain Deployment:** Contracts are tested on local Hardhat EVM nodes. Deployment to public Ethereum/Polygon networks requires official NCCR administrative keys, multisig signers, and formal external smart contract audits.
 
-The application is thoroughly verified, hardened, and ready for high-stakes Smart India Hackathon jury demonstration.
+The application is thoroughly verified, hardened, and ready for demonstration.

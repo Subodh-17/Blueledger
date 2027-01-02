@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased — quality pass
+- Fixed: the contract's whole history was read in one request, which free network providers refuse. It is now read in pieces and remembered until the server restarts.
+- Fixed: when a network provider refused a request, the public chain status could show the provider's full address, including its access key. Only the host name is shown now.
+- Added: a sign-up page for the existing `POST /auth/register`. New accounts see no project until an administrator adds them to an organization, and the overview says so.
+- Fixed: a transaction with an unknown outcome could lose its number to the next one, also after a restart. The same signed bytes are now sent again, and nothing new is sent until it is found or the waiting time has passed.
+- Changed: changing on-chain roles and proposing an administrator need an `Idempotency-Key`, so a repeated request is not a second transaction.
+- Fixed: a mistyped chain setting (`CHAIN_CONFIRMATIONS=six`) switched its check off. It now keeps the chain off, and the status names the check that failed. Without signing keys the chain can still be read.
+- Added `npm run evidence:keys` to make, check and change the evidence encryption key (`docs/OPERATIONS.md`).
 - Fixed: the live website gave up at once while its server was starting, because the browser hides the host's 502 page from another address. Reading and sign-in now wait for it.
 - Fixed: after an unclear error while sending a blockchain transaction, the server forgot its transaction number and could send a second transaction. It now looks the transaction up by its hash and repeats the same signed bytes (`docs/ARCHITECTURE.md`). Proposing an administrator is stored and recovered like the other operations.
 - Changed: in production, evidence encryption is off only when `EVIDENCE_ENCRYPTION=off` is written out. Unset or damaged settings refuse uploads.
@@ -25,9 +32,9 @@
 - Added the registry reporting page (`#/reports`) and extended `GET /api/reports/registry` (transferred quantity, project filter, database-computed totals, 500-group cap).
 - Added GeoJSON ingestion (validator, dry run, import as `GEOSPATIAL` evidence with a frozen validation record and same-transaction supersede) and structured planting by species (snapshot in the content hash only when present). Migration 009.
 - Added disputes on credit batches with a registry hold on transfer and retirement and an append-only history (does not change the on-chain token). Migration 010.
-- Proposed (not adopted, not wired in) a cancellation contract with tests: `docs/SIH25038_CREDIT_CANCELLATION_PROPOSAL.md`. `BlueCarbonRegistry.sol` is unchanged.
+- Proposed (not adopted, not wired in) a cancellation contract with tests: `docs/CREDIT_CANCELLATION_PROPOSAL.md`. `BlueCarbonRegistry.sol` is unchanged.
 - Fixed: recovered chain operations (anchoring, verification, issuance, project registration) completed without a transaction hash; the router let a slower page overwrite the current one; two accessibility defects (bell label, map role); the reports page retry.
-- Tests: backend 194 (188 pass, 6 skipped for missing Kubo and ClamAV), contracts 37, real-browser run 58 of 58 (`npm run test:e2e`). See `docs/history/SIH25038_INCREMENT_2_TEST_REPORT.md`.
+- Tests: backend 194 (188 pass, 6 skipped for missing Kubo and ClamAV), contracts 37, real-browser run 58 of 58 (`npm run test:e2e`). See `docs/history/INCREMENT_2_TEST_REPORT.md`.
 
 ## Unreleased — verification and first fixes after the frontend pass
 - Ran the previously unrun suites on disposable services: baseline 129 tests, 119 pass, 4 fail, 6 skipped; now 137 tests, 131 pass, 0 fail, 6 skipped (Kubo and ClamAV tests need those services). Contract suite: 26 passing.
@@ -35,7 +42,7 @@
 - Added `GET /api/reports/registry` (group by project, ecosystem, region, month or record status; JSON or CSV) with `reports.test.js`. Estimated, approved-eligible and issued quantities are separate; illustrative data is never summed with user-entered data.
 - Fixed `scripts/backup-restore-drill.js` (audit-chain check could not load its modules) and made missing evidence files distinct from hash mismatches.
 - Dependencies: `nodemailer` ^6.10.1 → ^10.2.1 and `body-parser` updated; backend production audit now reports 0 vulnerabilities.
-- Documentation: `docs/SIH25038_REQUIREMENTS_TRACEABILITY.md`, `SIH25038_IMPLEMENTATION_REPORT.md`, `SIH25038_TEST_REPORT.md`.
+- Documentation: `docs/REQUIREMENTS_TRACEABILITY.md`, `IMPLEMENTATION_REPORT.md`, `TEST_REPORT.md`.
 
 ## Unreleased — frontend pass on the V3 snapshot
 - Added screens for existing V3 endpoints: methodology review, project determinations, runtime settings, on-chain roles, notifications, password recovery.

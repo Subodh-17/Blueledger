@@ -14,13 +14,19 @@ async function render(encryption) {
     global.sessionStorage = { getItem: () => null };
     const { page } = await import(pathToFileURL(path.join(dir, "pages", "admin.js")).href);
     const status = {
-      version: "2.1.0", environment: "test", operations: null,
-      database: { connected: true, latencyMs: 1, migrationsApplied: 1 }, blockchain: { ready: false, error: "none" },
+      version: "2.1.0",
+      environment: "test",
+      operations: null,
+      database: { connected: true, latencyMs: 1, migrationsApplied: 1 },
+      blockchain: { ready: false, error: "none" },
       evidenceStorage: { writable: true, ipfs: { configured: false }, ...(encryption && { encryption }) },
       configuration: {},
     };
     return String((await page({ api: { get: async () => status } }, null, { tab: "system" })).body);
-  } finally { delete global.sessionStorage; fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    delete global.sessionStorage;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 test("the System page renders with an API that does not report encryption yet", async () => {

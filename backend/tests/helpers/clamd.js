@@ -29,7 +29,10 @@ async function waitPing(port, tries = 60) {
       s.on("data", (x) => (d += x));
       s.on("end", () => r(d.includes("PONG")));
       s.on("error", () => r(false));
-      s.setTimeout(1500, () => { s.destroy(); r(false); });
+      s.setTimeout(1500, () => {
+        s.destroy();
+        r(false);
+      });
     });
     if (ok) return true;
     await new Promise((r) => setTimeout(r, 500));
@@ -113,7 +116,10 @@ async function start(port = 33100) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clamd-"));
   fs.mkdirSync(path.join(dir, "db"));
   fs.writeFileSync(path.join(dir, "db", "registry-test.ndb"), `Registry.Test.Marker:0:*:${Buffer.from(MARKER).toString("hex")}\n`);
-  fs.writeFileSync(path.join(dir, "clamd.conf"), `DatabaseDirectory ${dir}/db\nTCPSocket ${port}\nTCPAddr 127.0.0.1\nForeground yes\nLogFile ${dir}/clamd.log\nStreamMaxLength 60M\nMaxFileSize 60M\nUser root\n`);
+  fs.writeFileSync(
+    path.join(dir, "clamd.conf"),
+    `DatabaseDirectory ${dir}/db\nTCPSocket ${port}\nTCPAddr 127.0.0.1\nForeground yes\nLogFile ${dir}/clamd.log\nStreamMaxLength 60M\nMaxFileSize 60M\nUser root\n`
+  );
   fs.chmodSync(dir, 0o755);
   fs.chmodSync(path.join(dir, "db"), 0o755);
   const p = spawn("clamd", ["-c", path.join(dir, "clamd.conf")], { stdio: "ignore" });

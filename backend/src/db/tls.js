@@ -3,16 +3,7 @@
 // Strips URL SSL/channel-binding params so pg-connection-string cannot overwrite explicit TLS settings.
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const INSECURE_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
-const STRIPPED_PARAMS = [
-  "ssl",
-  "sslmode",
-  "sslrootcert",
-  "sslcert",
-  "sslkey",
-  "sslnegotiation",
-  "uselibpqcompat",
-  "channel_binding",
-];
+const STRIPPED_PARAMS = ["ssl", "sslmode", "sslrootcert", "sslcert", "sslkey", "sslnegotiation", "uselibpqcompat", "channel_binding"];
 
 function isLocalHost(hostname) {
   return LOCAL_HOSTS.has((hostname || "").toLowerCase());

@@ -2,6 +2,8 @@ name: Backend uptime
 
 # Conservative 6-hour observation (4 checks/day), NOT a keep-alive:
 # Render Free shares 750 instance-hours/month/workspace across all services.
+# The host never starts a sleeping server for a request from GitHub (tried for 7 minutes on 2026-12-30), so a sleeping
+# server is reported as ASLEEP, not as healthy. The run still fails when no run has seen it healthy for 7 days.
 on:
   schedule:
     - cron: "23 */6 * * *"
@@ -9,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: uptime-check
@@ -18,10 +21,18 @@ jobs:
   check:
     name: Backend liveness probe
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
+    outputs:
+      verdict: ${{ steps.api.outputs.verdict }}
     steps:
+      - name: Website
+        run: curl -fsSL --retry 3 --max-time 30 https://blueledger-nine.vercel.app/ | grep -q "Blue Carbon Registry"
+
       - name: Check backend liveness (Blueledger)
+        id: api
+        if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           TARGET_URL: https://blueledger-backend-ihtb.onrender.com/health/live
         run: |
           set -u
@@ -44,7 +55,8 @@ jobs:
             [ -z "$code" ] && code="000"
             [ -z "$time_s" ] && time_s="0"
             history="${history}${history:+, }#${attempt}:HTTP=${code}(${time_s}s)"
-            echo "Attempt $attempt/$max_attempts: HTTP=$code time=${time_s}s curl_rc=$curl_rc"
+            host_says=$(grep -i '^x-render-routing:' headers.txt | tr -d '\r' | cut -d' ' -f2- || true)
+            echo "Attempt $attempt/$max_attempts: HTTP=$code time=${time_s}s curl_rc=$curl_rc host_says=${host_says:-nothing}"
             if [ "$code" = "200" ]; then
               break
             fi
@@ -60,10 +72,33 @@ jobs:
           elapsed_s=$(( $(date +%s) - started_at ))
 
           if [ "$code" = "200" ] && grep -q '"ok"' body.txt; then
+            echo "verdict=HEALTHY" >> "$GITHUB_OUTPUT"
             echo "HEALTHY: backend liveness ok (attempts=[${history}], total=${elapsed_s}s). Note: does NOT verify DB or blockchain readiness."
           elif { [ "$code" = "429" ] || [ "$code" = "403" ]; } && { grep -qi '^cf-mitigated: challenge' headers.txt || grep -qi '^server:.*cloudflare' headers.txt || grep -qi 'Just a moment' body.txt; }; then
             echo "::warning::INCONCLUSIVE: held back by Cloudflare/host challenge (attempts=[${history}], total=${elapsed_s}s), not confirmed up."
+          elif [ "$code" = "502" ] && [ "$host_says" = "no-deploy" ]; then
+            echo "verdict=ASLEEP" >> "$GITHUB_OUTPUT"
+            seen=""
+            week_ago=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/uptime.yml/runs?per_page=60&created=%3E%3D$week_ago" --jq '.workflow_runs[].id'); do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '.jobs[].name' | grep -qx 'API HEALTHY'; then seen="$id"; break; fi
+            done
+            if [ -z "$seen" ]; then
+              echo "::error::Not confirmed up: the server is asleep now, and no check has seen it healthy in the last 7 days. Open $TARGET_URL in a browser, then run this check again."
+              exit 1
+            fi
+            echo "::warning::ASLEEP: not confirmed up now (attempts=[${history}]). Last seen healthy in run $seen."
           else
-            echo "::error::FAILURE: backend liveness check failed (final HTTP $code, curl_rc=$curl_rc, attempts=[${history}], total=${elapsed_s}s)"
+            echo "::error::FAILURE: backend liveness check failed (final HTTP $code, curl_rc=$curl_rc, host_says=${host_says:-nothing}, attempts=[${history}], total=${elapsed_s}s)"
             exit 1
           fi
+
+  verdict:
+    name: API ${{ needs.check.outputs.verdict || 'NOT CONFIRMED' }}
+    needs: check
+    if: always()      # GitHub shows the name of a skipped job unevaluated, so this one always runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the verdict
+        run: test "${{ needs.check.result }}" = success
